@@ -1,8 +1,8 @@
-"""Configuración del servicio: credenciales y parámetros de los modelos.
+"""Configuración del servicio: credenciales, parámetros de los modelos y entorno.
 
 Las API keys se leen del archivo .env (que NUNCA se sube al repositorio).
 Los parámetros de los modelos están acá, en un solo lugar, con la justificación
-de cada valor.
+de cada valor. El entorno (NUBBIX_ENV) decide si los logs pueden mostrar texto crudo.
 """
 
 import os
@@ -95,6 +95,54 @@ PROVIDER_ORDER = ["gemini", "groq", "anthropic"]
 
 
 # --------------------------------------------------------------------------- #
+# Entorno y logs (ver docs/seguridad.md, sección 7)
+# --------------------------------------------------------------------------- #
+# Los logs NUNCA muestran texto crudo (ticket, respuesta del modelo) salvo que se cumplan
+# dos condiciones a la vez: un entorno que no sea producción Y LOG_RAW_TEXT=true.
+# Con un solo flag, alcanzaría con olvidárselo prendido para filtrar datos en producción.
+# Estas variables se leen al importar este módulo: una combinación prohibida frena el
+# programa al arrancar, sin depender de que alguien se acuerde de llamar a una función.
+ENVIRONMENTS = ("development", "staging", "production")
+
+
+def _read_environment() -> str:
+    """Lee NUBBIX_ENV. Si no está definida, asume producción (ante la duda, lo más seguro)."""
+    value = os.getenv("NUBBIX_ENV", "").strip().lower()
+    if not value:
+        return "production"
+    # Un valor mal escrito ("prod") es un error, no producción en silencio: así quien quiso
+    # decir "development" se entera de por qué no ve el texto.
+    if value not in ENVIRONMENTS:
+        raise ConfigError(f"NUBBIX_ENV='{value}' no es válido. Opciones: {', '.join(ENVIRONMENTS)}.")
+    return value
+
+
+def _read_bool(name: str) -> bool:
+    """Lee una variable true/false (sin distinguir mayúsculas). Si no está definida, es false."""
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return False
+    if value not in ("true", "false"):
+        raise ConfigError(f"{name}='{value}' no es válido. Opciones: true, false.")
+    return value == "true"
+
+
+def _read_log_raw_text(environment: str) -> bool:
+    """Lee LOG_RAW_TEXT y lo rechaza en producción (no se ignora en silencio)."""
+    enabled = _read_bool("LOG_RAW_TEXT")
+    if enabled and environment == "production":
+        raise ConfigError(
+            "LOG_RAW_TEXT=true no está permitido en producción. Para ver el texto crudo, "
+            "definí NUBBIX_ENV=development (o staging); si no está definida, se asume production."
+        )
+    return enabled
+
+
+NUBBIX_ENV = _read_environment()
+LOG_RAW_TEXT = _read_log_raw_text(NUBBIX_ENV)
+
+
+# --------------------------------------------------------------------------- #
 # Funciones de acceso
 # --------------------------------------------------------------------------- #
 def get_api_key(provider_name: str) -> str:
@@ -107,3 +155,22 @@ def get_api_key(provider_name: str) -> str:
             f"Copiá .env.example como .env y completá tu API key."
         )
     return api_key
+
+
+# Mínimo de 32 caracteres: una sal corta ("abc") se adivina y no protege los hashes.
+MIN_SALT_LENGTH = 32
+
+
+def get_hash_salt() -> bytes:
+    """Devuelve la sal secreta para los hashes de los logs (HMAC), o un error claro.
+
+    No tiene valor por defecto: una sal escrita en un repositorio público no protege nada.
+    Se lee recién cuando alguien necesita calcular un hash, igual que las API keys.
+    """
+    salt = os.getenv("GUARD_HASH_SALT", "").strip()
+    if len(salt) < MIN_SALT_LENGTH:
+        raise ConfigError(
+            f"GUARD_HASH_SALT falta o tiene menos de {MIN_SALT_LENGTH} caracteres. Generá una con: "
+            f'python -c "import secrets; print(secrets.token_hex(32))" y agregala al .env.'
+        )
+    return salt.encode("utf-8")
