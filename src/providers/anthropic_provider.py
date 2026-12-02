@@ -58,11 +58,15 @@ class AnthropicProvider(LLMProvider):
                 "tool_choice": {"type": "tool", "name": tool["name"]},
             }
 
+        # System vacío = no se manda (regla común, ver base.py): Anthropic rechaza con 400
+        # un system hecho solo de espacios.
+        system_params = {"system": system} if system.strip() else {}
+
         # 2) Llamar a la API y traducir los errores del SDK a nuestros dos tipos.
         try:
             response = self.client.messages.create(
                 model=self.model,
-                system=system,
+                **system_params,
                 messages=anthropic_messages,
                 max_tokens=self.max_tokens,
                 **tool_params,

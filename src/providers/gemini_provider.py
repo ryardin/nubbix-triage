@@ -48,7 +48,8 @@ class GeminiProvider(LLMProvider):
             contents.append({"role": role, "parts": [{"text": message["content"]}]})
 
         config = types.GenerateContentConfig(
-            system_instruction=system,
+            # System vacío = no se manda (regla común, ver base.py).
+            system_instruction=system if system.strip() else None,
             temperature=self.temperature,
             max_output_tokens=self.max_tokens,
         )

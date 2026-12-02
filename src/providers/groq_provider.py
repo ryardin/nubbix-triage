@@ -36,7 +36,9 @@ class GroqProvider(LLMProvider):
     def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int]:
         # 1) Traducir los mensajes: en Groq el system prompt es un mensaje más, al principio.
         #    Los roles "user" y "assistant" se llaman igual que en nuestro formato.
-        groq_messages = [{"role": "system", "content": system}]
+        #    System vacío = no se manda (regla común, ver base.py): Prompt Guard rechaza
+        #    cualquier mensaje de system, aunque esté vacío.
+        groq_messages = [{"role": "system", "content": system}] if system.strip() else []
         for message in messages:
             groq_messages.append({"role": message["role"], "content": message["content"]})
 

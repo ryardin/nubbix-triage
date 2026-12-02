@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # Un mensaje de la conversación: {"role": "user" | "assistant", "content": "..."}.
 # El system prompt NO va en esta lista: se pasa aparte porque cada SDK lo ubica distinto.
+# Regla común: un system vacío (o solo espacios) NO se manda. Así se comportan igual los
+# tres proveedores, y funcionan modelos que no aceptan system (Prompt Guard en Groq).
 Message = dict[str, str]
 
 # Una tool que el modelo está obligado a llamar (tool calling forzado):
