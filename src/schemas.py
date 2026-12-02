@@ -5,11 +5,14 @@ cuyo schema sale de TriageResponse.
 Toda respuesta del LLM se valida contra TriageResponse antes de devolverse.
 Si no cumple el contrato, Pydantic lanza ValidationError y el pipeline reintenta
 pasándole al modelo el error. Las decisiones de cada límite están en el README.
+
+Lo que IMPRIME la CLI se valida con TriageOutput: los mismos 4 campos, con dos rangos
+ampliados para valores que asigna solo la capa de seguridad (ver docs/seguridad.md).
 """
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Categorías fijas por consigna: ÚNICA fuente de verdad. De este diccionario salen:
 # - el tipo Category que valida Pydantic (abajo),
@@ -63,6 +66,7 @@ class TriageResponse(BaseModel):
     # Qué tan segura es la CLASIFICACIÓN (no la respuesta). Escala par, sin punto medio:
     # 4 = categoría explícita (o seguro que es "other"), 3 = deducida,
     # 2 = ticket vago (falta información), 1 = ticket mixto (hubo desempate).
+    # (El 0 existe solo en TriageOutput: lo asigna el pipeline, nunca el modelo.)
     confidence: int = Field(ge=1, le=4)
 
     category: Category
@@ -82,6 +86,34 @@ class TriageWithReasoning(TriageResponse):
     # Razonamiento breve paso a paso. El máximo acota los tokens de salida
     # (Groq tiene max_tokens=512 y los 4 campos del contrato también ocupan lugar).
     reasoning: str = Field(min_length=10, max_length=600)
+
+
+class TriageOutput(TriageResponse):
+    """Contrato PÚBLICO: lo que imprime la CLI. Mismos 4 campos que TriageResponse.
+
+    Amplía dos rangos para valores que asigna SOLO el pipeline (la capa de seguridad),
+    nunca el modelo: la tool sigue saliendo de TriageResponse, así que el modelo no los ve.
+    - confidence 0 = bloqueado por seguridad: no hay clasificación confiable. (El 1 ya
+      significa "ticket mixto"; un 5 diría "más seguro que nunca", lo contrario.)
+    - una 4.ª acción = escalate_to_human agregada adelante por un flag. (No se descarta
+      una acción del modelo: el prompt no define su orden, sacar "la última" sería arbitrario.)
+    """
+
+    confidence: int = Field(ge=0, le=4)
+    actions: list[Action] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def _security_values_only_where_allowed(self) -> "TriageOutput":
+        """Los valores ampliados solo en las combinaciones que arma el pipeline.
+
+        Si el pipeline arma mal una respuesta, falla a la vista en lugar de imprimir algo
+        que contradice el diseño (por ejemplo, un bloqueo con una categoría inventada).
+        """
+        if self.confidence == 0 and (self.category != "other" or self.actions != ["escalate_to_human"]):
+            raise ValueError('confidence 0 (bloqueado) exige category "other" y actions ["escalate_to_human"]')
+        if len(self.actions) == 4 and self.actions[0] != "escalate_to_human":
+            raise ValueError('4 acciones solo si la primera es "escalate_to_human" (agregada por un flag)')
+        return self
 
 
 # Tool que el modelo está OBLIGADO a llamar (tool calling forzado). Sus parámetros
