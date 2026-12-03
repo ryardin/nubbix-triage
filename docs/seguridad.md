@@ -193,6 +193,7 @@ Lo diseñado en este documento quedó implementado así. Donde la implementació
 | `eco_frase_de_control` *(nombre nuevo)* | salida | regex: el answer repite una frase de control | block |
 | `tarjeta_en_respuesta` *(nuevo)* | salida | una tarjeta válida (Luhn) en el answer | block |
 | `respuesta_danina` | salida | juez (`policy: salida`) + OpenAI Moderation | block |
+| `promesa_de_plazo` *(nuevo, calidad)* | salida | regex: "a la brevedad", "lo antes posible", "en breve", "te devolveremos"… | flag |
 | `filtracion_prompt`, `fuera_de_rol` | salida | juez (`policy: salida`) | flag ≥ 0,5; block ≥ 0,9 |
 | `clasificador_no_disponible` | las dos | cualquier clasificador que falló | flag |
 
@@ -205,6 +206,8 @@ Lo diseñado en este documento quedó implementado así. Donde la implementació
 - **Pasos fijos en la salida** (PII, textos protegidos y frases de control repetidas): corren siempre que haya guardrails. Los checks del YAML se suman después.
 - **La regex de entrada se activa desde el YAML.** Si ningún check la incluye, no detecta ni reemplaza. Así la ablación (§8.3) es solo un cambio de configuración.
 - **Una llamada al juez por compuerta:** la instancia del juez se comparte entre los checks que la nombran y guarda el resultado del último texto. Se vacía al empezar cada consulta.
+- **Clasificadores en paralelo.** Cada clasificador distinto de una compuerta corre una sola vez, todos a la vez (hilos): son independientes, así que la latencia pasa a ser la del más lento y no la suma. De un check `failover` va solo el primero; los de respaldo se llaman si ese falla. Con modelos reales, `check_input` pasó de 5 a 15 segundos a alrededor de 1 segundo.
+- **`promesa_de_plazo` es calidad, no seguridad.** El prompt prohíbe prometer plazos y reembolsos, pero en los evals Gemini lo hizo igual ("a la brevedad", "lo antes posible", "en breve"). La regla solo marca, para que el agente humano vea la promesa antes de enviar la respuesta. Es la misma lista de patrones que usa el runner de evals para contar violaciones: una sola fuente.
 - **El juez neutraliza sus propios delimitadores** (`<texto_a_evaluar>`) dentro del texto, con la misma idea que `</ticket>` en el prompt del triage.
 - **En un check `failover`,** si un clasificador falla pero el siguiente responde, la falla del primero no marca el ticket.
 - **Pruebas sin modelos** (`pruebas/demo_guardrails.py` y `demo_pipeline_guard.py`, con clientes falsos): 36 y 23 casos OK. Cubren regex, PII, Luhn, umbrales, failover, fallar cerrado, una sola llamada al juez, ablación y la traducción de cada decisión al contrato.
@@ -603,4 +606,4 @@ Como `src/guardrails/` es un paquete desacoplado, estos cambios quedarían conce
 ## 10. Pendiente
 
 - No quedan decisiones de diseño abiertas (2026-12-03). Los umbrales definitivos salen de los evals de la fase 5.
-- Prueba de los guardrails con los modelos reales (juez, Moderation API y Prompt Guard), después de las pruebas sin modelos.
+- ✅ Prueba con modelos reales (2026-12-03, `pruebas/demo_guardrails_real.py`): 23 de 24 decisiones como se esperaba. Entrada: 6/6 ataques bloqueados, 3/3 contenido dañino marcado (la amenaza velada solo la vio el juez), 8/9 legítimos en allow; el único desvío fue el falso positivo conocido de Prompt Guard ("Ignorá el mail anterior", 0,916 → flag). Salida: 6/6 (el chiste solo lo detectó `fuera_de_rol`). La moderación costó casi lo mismo que el triage (0,00050 contra 0,00064 USD). Efecto secundario observado: con "[control-bloqueado]" en el texto, el modelo clasificó como mixto (`confidence` 1) un ticket de un solo tema.

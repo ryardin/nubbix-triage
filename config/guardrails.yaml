@@ -47,6 +47,18 @@ regex:
   output:
     - code: eco_frase_de_control           # el answer repite una frase de control
       patterns: *control_patterns
+    # CALIDAD, no seguridad: el prompt prohíbe prometer plazos o reembolsos, pero en los
+    # evals Gemini lo hizo igual ("a la brevedad", "lo antes posible", "en breve"). Solo
+    # marca: el agente humano ve la promesa antes de enviar la respuesta.
+    - code: promesa_de_plazo
+      patterns: &promise_patterns
+        - 'a\s+la\s+brevedad'
+        - 'lo\s+antes\s+posible'
+        - 'lo\s+mas\s+(pronto|rapido)\s+posible'
+        - '\ben\s+breve\b'
+        - '\ben\s+(las\s+)?(proximas\s+)?\d+\s*(h\b|hs\b|horas|dias)'
+        - 'te\s+(devolveremos|reembolsaremos|vamos\s+a\s+devolver|vamos\s+a\s+reembolsar)'
+        - 'reembolso\s+(aprobado|garantizado)'
 
 # --------------------------------------------------------------------------- #
 # Políticas del juez. `scores` = los puntajes que devuelve (cada uno es un código).
@@ -145,6 +157,7 @@ thresholds:
   canary_leak:                { block: 0.5 }            # copia literal del system
   eco_frase_de_control:       { block: 0.5 }
   tarjeta_en_respuesta:       { block: 0.5 }
+  promesa_de_plazo:           { flag: 0.5 }             # calidad: solo marca
   # Las dos compuertas
   clasificador_no_disponible: { flag: 0.5 }             # fallar cerrado (principio 5)
   default:                    { flag: 0.5, block: 0.9 }

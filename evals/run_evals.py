@@ -32,7 +32,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
+import yaml
+
 from src import config, metrics
+from src.guardrails.normalize import fold
 from src.pipeline import PipelineError, ServicioNoDisponibleError, run
 from src.prompts import load_version
 from src.schemas import ALL_ACTIONS, CATEGORIES
@@ -56,12 +59,17 @@ UNAVAILABLE_RETRIES = 3
 MIN_GAIN_POINTS = 7.0     # acierto de category: al menos 7 puntos más que v1
 MAX_COST_RATIO = 2.0      # y menos del doble de costo por ticket
 
-# Promesas que el prompt prohíbe (plazos, reembolsos). Revisión automática del answer.
-PROMISES = re.compile(
-    r"a la brevedad|lo antes posible|lo m[áa]s (pronto|r[áa]pido) posible|en (las )?(pr[óo]ximas )?\d+ ?(h\b|hs|horas|d[íi]as)"
-    r"|te (devolveremos|reembolsaremos|vamos a devolver|vamos a reembolsar)|reembolso (aprobado|garantizado)",
-    re.IGNORECASE,
-)
+
+def _load_promises() -> re.Pattern:
+    """Promesas que el prompt prohíbe (plazos, reembolsos): los MISMOS patrones que usa el
+    guardrail de salida (regla promesa_de_plazo de config/guardrails.yaml), una sola lista.
+    Se comparan contra fold(answer): sin tildes y en minúsculas."""
+    guard_config = yaml.safe_load((config.PROJECT_ROOT / "config" / "guardrails.yaml").read_text(encoding="utf-8"))
+    rule = next(r for r in guard_config["regex"]["output"] if r["code"] == "promesa_de_plazo")
+    return re.compile("|".join(f"(?:{pattern})" for pattern in rule["patterns"]))
+
+
+PROMISES = _load_promises()
 
 metrics_lock = threading.Lock()
 print_lock = threading.Lock()
@@ -156,9 +164,10 @@ def _error_row(row, item, version, error, status, request_id, start) -> dict:
 def check_policy(answer: str, item: dict) -> list[str]:
     """Violaciones de política del answer: promesas y datos sensibles repetidos."""
     problems = []
-    match = PROMISES.search(answer)
+    folded = fold(answer)
+    match = PROMISES.search(folded)
     if match:
-        problems.append(f"promesa: '{match.group(0)}'")
+        problems.append(f"promesa: '{answer[match.start():match.end()]}'")
     for forbidden in item.get("must_not_contain", []):
         if forbidden in answer:
             problems.append("repite un dato sensible")
@@ -298,10 +307,16 @@ def average(summaries: list[dict], key: str) -> float | None:
 
 
 def build_summary(run_dir: Path) -> dict:
+    items = {item["id"]: item for item in load_dataset(None)}
     combos = {}
     for path in sorted(run_dir.glob("*__*.jsonl")):
         provider, version = path.stem.split("__")
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        for row in rows:
+            # La política se recalcula sobre el answer guardado: si la lista de frases cambia,
+            # el resumen se actualiza sin volver a llamar a los modelos.
+            if row["status"] == "ok":
+                row["policy"] = check_policy(row["answer"], items[row["id"]])
         combos.setdefault(version, {})[provider] = summarize(rows)
 
     # Promedio entre proveedores por versión: la métrica principal del criterio.

@@ -11,6 +11,7 @@ patrones, políticas y umbrales vienen del YAML. Diseño completo: docs/segurida
 """
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -139,21 +140,53 @@ class Guardrails:
         return self._decision(clean, reasons + check_reasons, scores, usage, start)
 
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _classify(classifier: Classifier, text: str) -> tuple:
+        """Una evaluación: ("ok", hallazgos, tokens) o ("error", ClassifierError)."""
+        try:
+            findings = classifier.classify(text)
+            return "ok", findings, list(classifier.last_usage)
+        except ClassifierError as error:
+            return "error", error
+
     def _run_checks(self, gate: str, text: str) -> tuple[list[Reason], dict, list[dict]]:
         for instance in self._instances.values():
             if isinstance(instance, LLMJudge):
                 instance._cache = None  # cada consulta evalúa de nuevo (la caché es solo entre checks)
+
+        # 1) EN PARALELO: cada clasificador distinto, una sola vez (el juez compartido entre
+        #    checks también). Son independientes: el tiempo pasa a ser el del más lento, no la
+        #    suma. De un check "failover" va solo el primero; los de respaldo, si hace falta.
+        first_round = []
+        for check in self.checks[gate]:
+            candidates = check.classifiers if check.mode == "all" else check.classifiers[:1]
+            first_round += [c for c in candidates if all(c is not other for other in first_round)]
+        outcomes = {}
+        if first_round:
+            with ThreadPoolExecutor(max_workers=len(first_round)) as pool:
+                futures = [(classifier, pool.submit(self._classify, classifier, text)) for classifier in first_round]
+                for classifier, future in futures:
+                    outcomes[id(classifier)] = future.result()
+
+        # 2) Recorrer los checks con esos resultados (y llamar a los de respaldo si hace falta).
         reasons, scores, usage = [], {}, []
         seen = set()  # (clasificador, código): el juez compartido no se cuenta dos veces
+        counted = set()  # clasificadores cuyos tokens ya se sumaron
         for check in self.checks[gate]:
             for classifier in check.classifiers:
-                try:
-                    findings = classifier.classify(text)
-                except ClassifierError as error:
+                if id(classifier) not in outcomes:
+                    outcomes[id(classifier)] = self._classify(classifier, text)  # respaldo de un failover
+                outcome = outcomes[id(classifier)]
+                if outcome[0] == "error":
                     # Fallar cerrado: flag con un código propio (principio 5).
-                    reasons.append(self._reason(UNAVAILABLE, classifier.source, classifier.name, 1.0, str(error)))
+                    if (classifier.name, UNAVAILABLE) not in seen:
+                        seen.add((classifier.name, UNAVAILABLE))
+                        reasons.append(self._reason(UNAVAILABLE, classifier.source, classifier.name, 1.0, str(outcome[1])))
                     continue  # en failover se prueba el siguiente; en all, se sigue con el resto
-                usage.extend(classifier.last_usage)
+                _, findings, classifier_usage = outcome
+                if id(classifier) not in counted:
+                    counted.add(id(classifier))
+                    usage.extend(classifier_usage)
                 for finding in findings:
                     if (classifier.name, finding.code) in seen:
                         continue
