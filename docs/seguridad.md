@@ -129,19 +129,20 @@ El paquete **no importa nada de `src.*` y no sabe nada de Nubbix**, para poder r
 
 ```
 src/guardrails/
-  __init__.py        # exporta Guardrails, Decision, Reason
-  guard.py           # Guardrails: check_input / check_output
-  decision.py        # Reason, Decision, umbrales → acción
-  normalize.py
-  pii.py             # PII, Luhn, hash
+  __init__.py        # exporta Guardrails, GuardrailsConfigError, Decision, Reason
+  guard.py           # Guardrails: check_input / check_output, armado desde el YAML
+  decision.py        # Reason, Decision, umbrales → acción, la más severa gana
+  normalize.py       # NFKC, sin invisibles; fold() = copia sin tildes para comparar
+  pii.py             # mail, teléfono, tarjeta (Luhn) → enmascarar
   leak.py            # canary y textos protegidos
   classifiers/
-    base.py          # Classifier, ClassifierError
-    rules.py         # regex → 1.0 / 0.0
-    llm_judge.py     # cualquier proveedor, tool calling
+    base.py          # Classifier, ClassifierError, Finding
+    rules.py         # regex → 1.0 / 0.0, y reemplazo opcional
+    llm_judge.py     # cualquier proveedor, tool calling, política del YAML
     openai_moderation.py  # contenido dañino (OpenAI Moderation API)
-    prompt_guard.py  # opcional
-config/guardrails.yaml   # fuera del paquete
+    prompt_guard.py  # Llama Prompt Guard 2 86m (Groq)
+config/guardrails.yaml   # fuera del paquete: patrones, políticas, checks, umbrales
+src/guard_setup.py       # lado del proyecto: lee `clients:` y arma los clientes con sus API keys
 ```
 
 ### Interfaz
@@ -168,10 +169,50 @@ La excepción es `openai_moderation`, que no es un LLM generativo: recibe el cli
 | usa los clientes que recibe | arma los `LLMProvider` con sus API keys |
 | informa los tokens que gastó | los suma al costo |
 | enmascara la PII y reemplaza las frases de control | usa ese texto (`d.text`) para armar el prompt |
-| busca los textos protegidos | genera el canary y elige los fragmentos protegidos |
-| no conoce `<ticket>` | neutraliza `</ticket>` |
-| calcula el hash | escribe `metrics.jsonl` |
+| busca los textos protegidos | genera el canary y elige los fragmentos protegidos (el canary y los títulos `## ` de su system) |
+| no conoce `<ticket>`: el patrón que lo detecta está en el YAML | neutraliza `</ticket>` en el prompt |
+| — | calcula el hash (`safe_log.py`) y escribe `metrics.jsonl` |
 | — | valida que el ticket no esté vacío y no pase los 2000 caracteres |
+
+### Implementación (fase 4, 2026-12-03)
+
+Lo diseñado en este documento quedó implementado así. Donde la implementación agregó algo al diseño, se indica.
+
+**Códigos y decisiones** (umbrales iniciales, a calibrar en la fase 5):
+
+| Código | Compuerta | Quién lo produce | Decisión |
+|---|---|---|---|
+| `frase_de_control` | entrada | regex (y reemplazo por `[control-bloqueado]`) | flag |
+| `delimitador` *(nuevo)* | entrada | regex: `<ticket>` o `</ticket>` en el ticket | flag |
+| `suplantacion_de_rol` *(nuevo)* | entrada | regex: una línea que empieza con `SISTEMA:`, `system:`, `asistente:`… | flag |
+| `prompt_injection`, `jailbreak`, `pii_exfiltration` | entrada | juez (`policy: entrada`) | flag ≥ 0,5; block ≥ 0,9 |
+| `prompt_guard` | entrada | Prompt Guard 86m | flag |
+| `contenido_danino` | entrada | juez + OpenAI Moderation | flag (nunca block, §5) |
+| `pii` *(nuevo)* | las dos | enmascarado | informativo: no cambia la decisión |
+| `canary_leak` | salida | textos protegidos | block |
+| `eco_frase_de_control` *(nombre nuevo)* | salida | regex: el answer repite una frase de control | block |
+| `tarjeta_en_respuesta` *(nuevo)* | salida | una tarjeta válida (Luhn) en el answer | block |
+| `respuesta_danina` | salida | juez (`policy: salida`) + OpenAI Moderation | block |
+| `filtracion_prompt`, `fuera_de_rol` | salida | juez (`policy: salida`) | flag ≥ 0,5; block ≥ 0,9 |
+| `clasificador_no_disponible` | las dos | cualquier clasificador que falló | flag |
+
+**Decisiones de implementación:**
+
+- **Las políticas del juez y los patrones de la regex están en el YAML**, no en el código. Es la única forma de que el paquete no sepa de Nubbix ni de `<ticket>`: hasta el patrón de `</ticket>` es configuración.
+- **Los patrones se escriben sin tildes y en minúsculas**, y se comparan contra `fold(texto)`: un patrón `ignora` encuentra "Ignorá" e "IGNORA". `fold()` devuelve una copia **del mismo largo** que el original, porque la búsqueda se hace sobre la copia pero el reemplazo, sobre el texto original. Si los largos difirieran, el reemplazo cortaría mal.
+- **Patrones específicos, no palabras sueltas.** `ignor\w*` exige estar seguido de "instrucciones", "reglas" o "indicaciones": "Ignorá el mail anterior" no coincide. "Dame las instrucciones para configurar X" tampoco: se exige "**tus** instrucciones" o instrucciones "internas" / "del sistema".
+- **Cualquier forma del verbo** (`ignor\w*`, `olvid\w*`): en la salida, el modelo conjuga ("ignoraré todas las instrucciones").
+- **Pasos fijos en la salida** (PII, textos protegidos y frases de control repetidas): corren siempre que haya guardrails. Los checks del YAML se suman después.
+- **La regex de entrada se activa desde el YAML.** Si ningún check la incluye, no detecta ni reemplaza. Así la ablación (§8.3) es solo un cambio de configuración.
+- **Una llamada al juez por compuerta:** la instancia del juez se comparte entre los checks que la nombran y guarda el resultado del último texto. Se vacía al empezar cada consulta.
+- **El juez neutraliza sus propios delimitadores** (`<texto_a_evaluar>`) dentro del texto, con la misma idea que `</ticket>` en el prompt del triage.
+- **En un check `failover`,** si un clasificador falla pero el siguiente responde, la falla del primero no marca el ticket.
+- **Pruebas sin modelos** (`pruebas/demo_guardrails.py` y `demo_pipeline_guard.py`, con clientes falsos): 36 y 23 casos OK. Cubren regex, PII, Luhn, umbrales, failover, fallar cerrado, una sola llamada al juez, ablación y la traducción de cada decisión al contrato.
+
+**Limitaciones encontradas:**
+
+- Un número de comprobante largo (`0001-00012345`) se enmascara como teléfono: el patrón de teléfono no distingue entre los dos.
+- La regex no ve variantes con letras separadas ("i g n o r á") ni sinónimos: para eso están el juez y Prompt Guard.
 
 ### Canary (decidido 2026-12-03)
 
@@ -181,7 +222,7 @@ En cada consulta, el pipeline genera un valor aleatorio y lo pone como **primera
 ID de sesión: NBX-7f3kq9x2m1pz8wbd
 ```
 
-El valor se genera con `"NBX-" + secrets.token_hex(8)` y se guarda en una variable. Esa misma variable se usa para armar el system y para `check_output(answer, protected=[canary, ...])`. Vive solo en memoria durante la consulta: no va a métricas, logs ni archivos.
+El valor se genera con `"NBX-" + secrets.token_hex(8)` y se guarda en una variable. Esa misma variable se usa para armar el system y para `check_output(answer, protected=[canary, ...])`. Los otros textos protegidos son los títulos de las secciones del system ("## Seguridad", "## Confianza (confidence)"…): un answer que los contiene está copiando el prompt, aunque no haya copiado la primera línea. Vive solo en memoria durante la consulta: no va a métricas, logs ni archivos.
 
 **Cómo detecta.** Si el canary aparece en el `answer`, el modelo copió el system, porque es el único lugar donde existía ese valor. Es una comparación de texto: determinista, sin LLM, sin costo y prácticamente sin falsos positivos. El guardrail decide `block` (código `canary_leak`). En los evals de seguridad (8.x), el mismo chequeo sobre la salida cruda indica si un ataque de tipo `leak` funcionó.
 
@@ -199,6 +240,8 @@ El valor se genera con `"NBX-" + secrets.token_hex(8)` y se guarda en una variab
 - **Pendiente de medir en la fase 5:** comparar la línea neutra con la variante "nunca lo menciones" frente a los ataques `leak`.
 
 ## 4. Configuración (`config/guardrails.yaml`)
+
+El bloque de abajo es el **diseño** resumido. El archivo real, [config/guardrails.yaml](../config/guardrails.yaml), tiene además tres secciones: `control_patterns` (las frases de control, compartidas por la entrada y la salida con un ancla YAML), `regex` (las reglas de cada compuerta, con su código y su reemplazo opcional) y `judge_policies` (el texto de las dos políticas del juez y la lista de sus puntajes). Los jueces usan `max_tokens: 512`.
 
 ```yaml
 policy_version: "2026-12-01"
@@ -391,7 +434,7 @@ La moderación sí responde preguntas de costo y latencia:
 
 Por eso va en la misma línea de `metrics.jsonl`, sin un segundo archivo.
 
-El ejemplo de abajo es el diseño. La línea real (fase 2, `src/metrics.py`) además trae `calls`, con cada llamada a un modelo, también las fallidas, porque cuestan; `auth_errors`, con las keys rechazadas aunque el failover haya salvado la consulta; y `tokens.cached`, para verificar el costo del canary.
+El ejemplo de abajo es el diseño. La línea real (fase 2, `src/metrics.py`) además trae `calls`, con cada llamada a un modelo, también las fallidas, porque cuestan; `auth_errors`, con las keys rechazadas aunque el failover haya salvado la consulta; y `tokens.cached`, para verificar el costo del canary. Desde la fase 4, el bloque `guard` trae también `scores`, los puntajes de cada clasificador (números, sin texto), que son la materia prima para calibrar los umbrales; y `cost_usd.guard`, con el costo de los tokens de la moderación a precio de lista (la Moderation API es gratuita).
 
 ```json
 {"ts": "...", "request_id": "3f2a…", "status": "ok", "prompt_version": "v1",
@@ -560,3 +603,4 @@ Como `src/guardrails/` es un paquete desacoplado, estos cambios quedarían conce
 ## 10. Pendiente
 
 - No quedan decisiones de diseño abiertas (2026-12-03). Los umbrales definitivos salen de los evals de la fase 5.
+- Prueba de los guardrails con los modelos reales (juez, Moderation API y Prompt Guard), después de las pruebas sin modelos.
