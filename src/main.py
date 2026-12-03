@@ -17,14 +17,20 @@ Códigos de salida (convención sysexits de Unix, para que quien llama distinga 
         no tiene sentido reintentar con el mismo texto.
     69  ServicioNoDisponibleError: ningún proveedor respondió. Reintentar más tarde.
     76  ContratoInvalidoError: hubo respuesta, pero ninguna cumplió el contrato.
-    78  ConfigError: falta una API key, versión de prompt inexistente, .env mal armado.
+    78  ConfigError o CredencialesInvalidasError: falta una API key, todas las keys fueron
+        rechazadas, versión de prompt inexistente, .env mal armado.
     2   Uso incorrecto de la CLI (lo informa argparse).
     1   Error inesperado (un bug).
+
+Cada ejecución escribe una línea en data/metrics.jsonl (también si falla), con un
+request_id que aparece además en cada línea de stderr, para cruzar las dos fuentes.
 """
 
 import argparse
 import logging
 import sys
+import time
+import uuid
 
 EXIT_CONFIG = 78          # EX_CONFIG: error de configuración
 
@@ -32,11 +38,13 @@ EXIT_CONFIG = 78          # EX_CONFIG: error de configuración
 # frena el programa). Ese error ocurre antes de main(), así que se atrapa acá para mostrar
 # un mensaje claro en lugar de un traceback.
 try:
-    from src import config
+    from src import config, metrics
     from src.pipeline import (
         DEFAULT_VERSION,
         ConsultaInvalidaError,
         ContratoInvalidoError,
+        CredencialesInvalidasError,
+        PipelineError,
         ServicioNoDisponibleError,
         run,
     )
@@ -95,6 +103,29 @@ def read_ticket(args: argparse.Namespace) -> str:
     return sys.stdin.read()
 
 
+# Cada error tipado: (status en metrics.jsonl, código de salida, texto para stderr).
+# El orden importa: se toma la primera clase que coincide.
+ERRORS = [
+    (ConsultaInvalidaError, "consulta_invalida", EXIT_INVALID_INPUT, "consulta inválida"),
+    (ServicioNoDisponibleError, "servicio_no_disponible", EXIT_UNAVAILABLE, "servicio no disponible"),
+    (ContratoInvalidoError, "contrato_invalido", EXIT_BAD_CONTRACT, "contrato inválido"),
+    (CredencialesInvalidasError, "credenciales_invalidas", EXIT_CONFIG, "credenciales"),
+    (config.ConfigError, "config_error", EXIT_CONFIG, "configuración"),
+]
+
+
+class RequestIdFilter(logging.Filter):
+    """Agrega el request_id a cada línea de log de esta ejecución (formato %(request_id)s)."""
+
+    def __init__(self, request_id: str) -> None:
+        super().__init__()
+        self.request_id = request_id
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = self.request_id
+        return True
+
+
 def main(argv: list[str] | None = None) -> int:
     # La consola de Windows no usa UTF-8 por defecto: sin esto, una "ñ" o un emoji en el
     # JSON harían fallar el print. Se fuerza UTF-8 en las tres vías.
@@ -102,39 +133,55 @@ def main(argv: list[str] | None = None) -> int:
         stream.reconfigure(encoding="utf-8")
 
     args = parse_args(argv)
+    start = time.perf_counter()
+
+    # request_id: conecta la línea de metrics.jsonl con los mensajes de stderr de esta
+    # ejecución. En stderr va abreviado (8 caracteres); en la métrica, completo.
+    request_id = uuid.uuid4().hex
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         stream=sys.stderr,
-        format="%(levelname)s %(message)s",
+        format="%(levelname)s [%(request_id).8s] %(message)s",
     )
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(RequestIdFilter(request_id))
 
+    # Sin sal no hay hash, y sin hash no se puede escribir la métrica: se verifica ANTES
+    # de gastar llamadas a los modelos.
+    try:
+        config.get_hash_salt()
+    except config.ConfigError as error:
+        print(f"error: configuración: {error}", file=sys.stderr)
+        return EXIT_CONFIG
+
+    version = args.prompt
+    ticket = ""
     try:
         version = resolve_version(args.prompt)
         ticket = read_ticket(args)
         providers = [args.provider] if args.provider else None
         result = run(ticket, version=version, providers=providers)
-    except ConsultaInvalidaError as error:
-        print(f"error: consulta inválida: {error}", file=sys.stderr)
-        return EXIT_INVALID_INPUT
-    except ServicioNoDisponibleError as error:
-        print(f"error: servicio no disponible: {error}", file=sys.stderr)
-        return EXIT_UNAVAILABLE
-    except ContratoInvalidoError as error:
-        print(f"error: contrato inválido: {error}", file=sys.stderr)
-        return EXIT_BAD_CONTRACT
-    except config.ConfigError as error:
-        print(f"error: configuración: {error}", file=sys.stderr)
-        return EXIT_CONFIG
     except KeyboardInterrupt:
         print("interrumpido", file=sys.stderr)
         return 130
-    except Exception:
-        # Un bug: se muestra el traceback completo para poder arreglarlo.
+    except Exception as error:
+        for error_class, status, exit_code, label in ERRORS:
+            if isinstance(error, error_class):
+                print(f"error: {label}: {error} [request_id {request_id[:8]}]", file=sys.stderr)
+                metrics.append(metrics.build_record(
+                    request_id=request_id, ticket=ticket, version=version, status=status,
+                    calls=error.calls if isinstance(error, PipelineError) else [],
+                    latency_s=time.perf_counter() - start,
+                ))
+                return exit_code
+        # Ningún error conocido: es un bug. Se muestra el traceback completo para arreglarlo.
         logger.exception("error inesperado")
         return EXIT_UNEXPECTED
 
-    # MÉTRICAS (fase 2): una línea en data/metrics.jsonl, también cuando hay error.
-
+    metrics.append(metrics.build_record(
+        request_id=request_id, ticket=ticket, version=version, status="ok",
+        result=result, latency_s=time.perf_counter() - start,
+    ))
     print(result.output.model_dump_json(indent=2))
     logger.info("proveedor=%s modelo=%s prompt=%s reintentos=%d llamadas=%d seg=%.2f",
                 result.provider, result.model, version, result.validation_retries,

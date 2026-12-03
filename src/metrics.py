@@ -1,0 +1,126 @@
+"""Métricas: una línea JSON por consulta en data/metrics.jsonl (append-only).
+
+Cada línea responde preguntas de costo, latencia y consumo, y NUNCA lleva texto
+(ni el ticket, ni el answer, ni el reasoning): ver docs/seguridad.md, sección 7.
+
+Uso:
+    from src import metrics
+    record = metrics.build_record(request_id=..., ticket=..., version=..., status="ok",
+                                  result=result, latency_s=...)
+    metrics.append(record)
+"""
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+from src.config import PROJECT_ROOT
+from src.safe_log import ticket_hash
+
+logger = logging.getLogger(__name__)
+
+# NUBBIX_METRICS_FILE (opcional) redirige el archivo: lo usan las pruebas, para no mezclar
+# consultas de prueba con las métricas reales.
+METRICS_FILE = Path(os.getenv("NUBBIX_METRICS_FILE") or PROJECT_ROOT / "data" / "metrics.jsonl")
+PRICING_FILE = PROJECT_ROOT / "config" / "pricing.yaml"
+
+_pricing_cache: dict | None = None
+
+
+def load_pricing() -> dict:
+    """Lee config/pricing.yaml una sola vez por proceso."""
+    global _pricing_cache
+    if _pricing_cache is None:
+        with open(PRICING_FILE, encoding="utf-8") as file:
+            _pricing_cache = yaml.safe_load(file)
+    return _pricing_cache
+
+
+def call_cost(call: dict, pricing: dict) -> float | None:
+    """Costo en USD de una llamada, con el precio de lista de su modelo.
+
+    Devuelve None si el modelo no está en pricing.yaml: un costo desconocido no se
+    inventa como 0 (eso escondería el problema). Se avisa por el log.
+    """
+    prices = pricing["models"].get(call["model"])
+    if prices is None:
+        logger.warning("Modelo sin precio en config/pricing.yaml: %s", call["model"])
+        return None
+    cost = (call["prompt_tokens"] * prices["input"] + call["completion_tokens"] * prices["output"]) / 1_000_000
+    return round(cost, 8)
+
+
+def build_record(
+    *,
+    request_id: str,
+    ticket: str,
+    version: str,
+    status: str,
+    latency_s: float,
+    result=None,
+    calls: list[dict] | None = None,
+    source: str = "cli",
+) -> dict:
+    """Arma la línea de métricas de una consulta, haya salido bien o no.
+
+    - `status`: "ok" o el tipo de error ("consulta_invalida", "contrato_invalido", ...).
+    - `result`: el TriageResult si salió bien. Si falló, se pasan las `calls` del error:
+      las llamadas fallidas también consumieron tokens y cuestan.
+    - `source`: "cli" o "eval", para separar el uso real de las corridas de evaluación.
+    """
+    pricing = load_pricing()
+    calls = result.calls if result is not None else (calls or [])
+
+    call_records = []
+    for call in calls:
+        call_records.append({**call, "cost_usd": call_cost(call, pricing)})
+
+    costs = [call["cost_usd"] for call in call_records]
+    # Si alguna llamada no tiene precio, el total tampoco se conoce (no se suma de menos).
+    triage_cost = None if None in costs else round(sum(costs), 8)
+    llm_latency = sum(call["latency_s"] or 0 for call in call_records)
+
+    return {
+        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "request_id": request_id,
+        "source": source,
+        "status": status,
+        "prompt_version": version,
+        "provider": result.provider if result is not None else None,
+        "model": result.model if result is not None else None,
+        "validation_retries": result.validation_retries if result is not None else None,
+        "providers_tried": list(dict.fromkeys(call["provider"] for call in calls)),
+        # Keys rechazadas, aunque el failover haya salvado la consulta (ver AuthLLMError).
+        "auth_errors": sorted({call["provider"] for call in calls if call["outcome"] == "auth_error"}),
+        "tokens": {
+            "prompt": sum(call["prompt_tokens"] for call in calls),
+            "completion": sum(call["completion_tokens"] for call in calls),
+            "cached": sum(call.get("cached_tokens", 0) for call in calls),
+        },
+        "cost_usd": {"triage": triage_cost, "guard": 0.0, "total": triage_cost},
+        "latency_s": {"total": round(latency_s, 3), "llm": round(llm_latency, 3)},
+        "calls": call_records,
+        # Fase 4: decisiones de check_input / check_output (acciones y códigos, sin texto).
+        "guard": None,
+        "ticket_hash": ticket_hash(ticket),
+        "ticket_chars": len(ticket),
+        "pricing_version": pricing["version"],
+    }
+
+
+def append(record: dict, path: Path = METRICS_FILE) -> None:
+    """Agrega una línea al final del archivo (append-only: nunca se reescribe).
+
+    Si no se puede escribir (disco lleno, permisos), se avisa y se sigue: perder una
+    métrica no debe tirar abajo una consulta que salió bien.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8", newline="\n") as file:
+            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError as error:
+        logger.warning("No se pudo escribir la métrica en %s: %s", path, error)

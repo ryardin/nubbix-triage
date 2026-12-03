@@ -6,7 +6,7 @@ Los reintentos NO se hacen acá: los hace LLMProvider.generate().
 
 import groq
 
-from src.providers.base import LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
+from src.providers.base import AuthLLMError, LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
 
 
 class GroqProvider(LLMProvider):
@@ -33,7 +33,7 @@ class GroqProvider(LLMProvider):
         # Lo apagamos para que los reintentos los maneje (y los cuente) LLMProvider.
         self.client = groq.Groq(api_key=api_key, timeout=timeout_s, max_retries=0)
 
-    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int]:
+    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int, int]:
         # 1) Traducir los mensajes: en Groq el system prompt es un mensaje más, al principio.
         #    Los roles "user" y "assistant" se llaman igual que en nuestro formato.
         #    System vacío = no se manda (regla común, ver base.py): Prompt Guard rechaza
@@ -68,6 +68,8 @@ class GroqProvider(LLMProvider):
             # La API respondió con un código de error HTTP.
             if error.status_code == 429 or error.status_code >= 500:
                 raise TransientLLMError(f"Groq {error.status_code}: {error.message}") from error
+            if error.status_code in (401, 403):
+                raise AuthLLMError(f"Groq {error.status_code}: {error.message}") from error
             raise PermanentLLMError(f"Groq {error.status_code}: {error.message}") from error
         except groq.APIConnectionError as error:
             # La API no llegó a responder (timeout o problema de red).
@@ -84,5 +86,9 @@ class GroqProvider(LLMProvider):
             text = message.content or ""
         prompt_tokens = response.usage.prompt_tokens
         completion_tokens = response.usage.completion_tokens
+        # Tokens cacheados: Groq los informa (si el modelo tiene caché) dentro de
+        # prompt_tokens_details, que puede no venir. Ya están incluidos en prompt_tokens.
+        details = getattr(response.usage, "prompt_tokens_details", None)
+        cached_tokens = getattr(details, "cached_tokens", None) or 0
 
-        return text, prompt_tokens, completion_tokens
+        return text, prompt_tokens, completion_tokens, cached_tokens

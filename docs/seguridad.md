@@ -391,6 +391,8 @@ La moderación sí responde preguntas de costo y latencia:
 
 Por eso va en la misma línea de `metrics.jsonl`, sin un segundo archivo.
 
+El ejemplo de abajo es el diseño. La línea real (fase 2, `src/metrics.py`) además trae `calls`, con cada llamada a un modelo, también las fallidas, porque cuestan; `auth_errors`, con las keys rechazadas aunque el failover haya salvado la consulta; y `tokens.cached`, para verificar el costo del canary.
+
 ```json
 {"ts": "...", "request_id": "3f2a…", "status": "ok", "prompt_version": "v1",
  "provider": "gemini", "model": "...", "attempts": 1, "validation_retries": 0,

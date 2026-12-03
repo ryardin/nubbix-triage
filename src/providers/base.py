@@ -46,6 +46,7 @@ class LLMResponse:
         total_tokens: int,
         latency_s: float,
         attempts: int,
+        cached_tokens: int = 0,
     ) -> None:
         self.text = text                            # Texto generado por el modelo (todavía sin validar)
         self.provider = provider                    # "gemini" | "groq" | "anthropic"
@@ -55,13 +56,16 @@ class LLMResponse:
         self.total_tokens = total_tokens            # prompt_tokens + completion_tokens
         self.latency_s = latency_s                  # Tiempo total de generate() en segundos, incluyendo reintentos
         self.attempts = attempts                    # Cantidad de llamadas hechas a la API (1 = salió a la primera)
+        # Tokens de entrada que el proveedor reusó de su caché (parte de prompt_tokens). Se
+        # registran para verificar con datos el costo del canary (docs/seguridad.md, "Canary").
+        self.cached_tokens = cached_tokens
 
     def __repr__(self) -> str:
         """Representación legible al hacer print() (útil para depurar)."""
         return (
             f"LLMResponse(provider={self.provider!r}, model={self.model!r}, "
             f"prompt_tokens={self.prompt_tokens}, completion_tokens={self.completion_tokens}, "
-            f"total_tokens={self.total_tokens}, latency_s={self.latency_s}, "
+            f"total_tokens={self.total_tokens}, cached_tokens={self.cached_tokens}, latency_s={self.latency_s}, "
             f"attempts={self.attempts}, text={self.text!r})"
         )
 
@@ -79,6 +83,15 @@ class TransientLLMError(LLMError):
 
 class PermanentLLMError(LLMError):
     """Error que no se arregla reintentando (401 key inválida, 400 request inválido, modelo inexistente)."""
+
+
+class AuthLLMError(PermanentLLMError):
+    """La API key fue rechazada: inválida, vencida o revocada (401/403; Gemini usa 400).
+
+    Es un caso particular de PermanentLLMError: tampoco se reintenta, y el failover pasa
+    al siguiente proveedor igual. Se distingue para que una key vencida no quede tapada
+    por el failover: el pipeline la registra como "auth_error" en las métricas.
+    """
 
 
 # --------------------------------------------------------------------------- #
@@ -120,7 +133,7 @@ class LLMProvider(ABC):
 
         for attempt in range(1, total_attempts + 1):
             try:
-                text, prompt_tokens, completion_tokens = self._call(system, messages, tool)
+                text, prompt_tokens, completion_tokens, cached_tokens = self._call(system, messages, tool)
             except TransientLLMError as error:
                 if attempt == total_attempts:
                     raise TransientLLMError(
@@ -143,16 +156,18 @@ class LLMProvider(ABC):
                 total_tokens=prompt_tokens + completion_tokens,
                 latency_s=round(time.perf_counter() - start, 3),
                 attempts=attempt,
+                cached_tokens=cached_tokens,
             )
 
         raise AssertionError("generate() terminó sin resultado")
 
     @abstractmethod
-    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int]:
+    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int, int]:
         """Hace UNA llamada a la API del proveedor.
 
-        Debe devolver (texto, prompt_tokens, completion_tokens) y traducir las
-        excepciones de su SDK a TransientLLMError o PermanentLLMError.
+        Debe devolver (texto, prompt_tokens, completion_tokens, cached_tokens) y traducir las
+        excepciones de su SDK a TransientLLMError, PermanentLLMError o AuthLLMError (key rechazada).
+        prompt_tokens incluye los cacheados; cached_tokens es 0 si el proveedor no informa caché.
 
         Con `tool`, debe forzar su llamada y devolver los argumentos como texto JSON,
         aunque su SDK los entregue como dict: así el resto del sistema no ve la

@@ -9,7 +9,7 @@ import json
 from google import genai
 from google.genai import errors, types
 
-from src.providers.base import LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
+from src.providers.base import AuthLLMError, LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
 
 
 class GeminiProvider(LLMProvider):
@@ -39,7 +39,7 @@ class GeminiProvider(LLMProvider):
             http_options=types.HttpOptions(timeout=int(timeout_s * 1000)),
         )
 
-    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int]:
+    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int, int]:
         # 1) Traducir los mensajes al formato de Gemini.
         #    Gemini llama "model" a lo que nosotros llamamos "assistant".
         contents = []
@@ -81,6 +81,10 @@ class GeminiProvider(LLMProvider):
             # La API respondió con un código de error HTTP.
             if error.code == 429 or error.code >= 500:
                 raise TransientLLMError(f"Gemini {error.code}: {error.message}") from error
+            # Google rechaza una key inválida o vencida con 400 (no 401), y el motivo está en
+            # el mensaje ("API key not valid", "API key expired").
+            if error.code in (401, 403) or "api key" in (error.message or "").lower():
+                raise AuthLLMError(f"Gemini {error.code}: {error.message}") from error
             raise PermanentLLMError(f"Gemini {error.code}: {error.message}") from error
         except Exception as error:
             # La API no llegó a responder (timeout o problema de red).
@@ -92,6 +96,8 @@ class GeminiProvider(LLMProvider):
         usage = response.usage_metadata
         prompt_tokens = usage.prompt_token_count or 0
         completion_tokens = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+        # Caché implícito de Gemini: los tokens reusados ya están incluidos en prompt_token_count.
+        cached_tokens = usage.cached_content_token_count or 0
 
         if tool:
             # Gemini entrega los argumentos como dict: los pasamos a texto JSON.
@@ -100,4 +106,4 @@ class GeminiProvider(LLMProvider):
         else:
             text = response.text or ""
 
-        return text, prompt_tokens, completion_tokens
+        return text, prompt_tokens, completion_tokens, cached_tokens

@@ -11,7 +11,7 @@ import json
 
 import anthropic
 
-from src.providers.base import LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
+from src.providers.base import AuthLLMError, LLMProvider, Message, PermanentLLMError, Tool, TransientLLMError
 
 
 class AnthropicProvider(LLMProvider):
@@ -38,7 +38,7 @@ class AnthropicProvider(LLMProvider):
         # Lo apagamos para que los reintentos los maneje (y los cuente) LLMProvider.
         self.client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=0)
 
-    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int]:
+    def _call(self, system: str, messages: list[Message], tool: Tool | None) -> tuple[str, int, int, int]:
         # 1) Traducir los mensajes: Anthropic recibe el system prompt aparte (parámetro `system`)
         #    y usa los mismos roles "user" y "assistant" que nuestro formato.
         anthropic_messages = []
@@ -75,6 +75,8 @@ class AnthropicProvider(LLMProvider):
             # La API respondió con un código de error HTTP.
             if error.status_code == 429 or error.status_code >= 500:
                 raise TransientLLMError(f"Anthropic {error.status_code}: {error.message}") from error
+            if error.status_code in (401, 403):
+                raise AuthLLMError(f"Anthropic {error.status_code}: {error.message}") from error
             raise PermanentLLMError(f"Anthropic {error.status_code}: {error.message}") from error
         except anthropic.APIConnectionError as error:
             # La API no llegó a responder (timeout o problema de red).
@@ -92,7 +94,11 @@ class AnthropicProvider(LLMProvider):
                 text += block.text
 
         #    output_tokens ya incluye los tokens de razonamiento, si los hubo.
-        prompt_tokens = response.usage.input_tokens
+        #    En Anthropic, input_tokens NO incluye los leídos del caché (vienen aparte, en
+        #    cache_read_input_tokens): se suman para que prompt_tokens signifique lo mismo en
+        #    los tres proveedores. Sin cache_control (no lo usamos) es 0.
+        cached_tokens = getattr(response.usage, "cache_read_input_tokens", None) or 0
+        prompt_tokens = response.usage.input_tokens + cached_tokens
         completion_tokens = response.usage.output_tokens
 
-        return text, prompt_tokens, completion_tokens
+        return text, prompt_tokens, completion_tokens, cached_tokens

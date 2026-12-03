@@ -1,0 +1,29 @@
+# Precios de lista, en USD por MILLÓN de tokens (pago por uso, sin descuentos).
+# Con ellos src/metrics.py calcula `cost_usd` de cada consulta en data/metrics.jsonl.
+#
+# Gemini y Groq se usan en su NIVEL GRATUITO: el costo real de esas llamadas es 0. Se registra
+# igual el costo de lista, porque es lo que costaría el servicio en producción (pagando) y
+# permite comparar proveedores y versiones de prompt con la misma vara.
+#
+# Supuestos (conservadores: el costo registrado nunca es menor que el real):
+# - Los tokens cacheados se cobran como entrada normal (no se aplica el descuento de caché).
+# - Haiku: precio para prompts de hasta 100K tokens (los nuestros rondan los 2.500).
+#
+# Para cambiar un precio no hace falta tocar código. Subir `version` si cambia algún valor:
+# cada línea de metrics.jsonl registra con qué versión de precios se calculó.
+
+version: "2026-12-03"
+
+models:
+  gemini-3.5-flash-lite:
+    input: 0.30
+    output: 2.50          # incluye los tokens de razonamiento interno
+    source: "https://deepmind.google/models/gemini/flash-lite/"
+  qwen/qwen3.8-27b:
+    input: 0.80
+    output: 4.00
+    source: "https://groq.com/pricing (modelo en preview: el precio puede cambiar)"
+  claude-haiku-5-5:
+    input: 0.10
+    output: 0.50
+    source: "https://platform.claude.com/docs/en/about-claude/pricing (prompts de hasta 100K tokens)"

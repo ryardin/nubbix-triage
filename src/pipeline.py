@@ -26,7 +26,7 @@ from pydantic import ValidationError
 from src import config
 from src.prompts import build_prompt, get_tool, sanitize_ticket
 from src.providers import get_provider
-from src.providers.base import LLMError
+from src.providers.base import AuthLLMError, LLMError
 from src.safe_log import loggable
 from src.schemas import TriageOutput
 
@@ -41,7 +41,15 @@ DEFAULT_VERSION = "v1_zero_shot"
 # Cada uno tiene un significado distinto para quien consume la CLI (el sistema de tickets),
 # por eso la CLI les asigna códigos de salida distintos. Nunca se devuelve un JSON "de relleno".
 class PipelineError(Exception):
-    """Error base del pipeline."""
+    """Error base del pipeline.
+
+    Lleva las llamadas que se llegaron a hacer (`calls`): aunque la consulta falle, esas
+    llamadas consumieron tokens, y las métricas las registran para el costo.
+    """
+
+    def __init__(self, message: str, calls: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.calls = calls or []
 
 
 class ConsultaInvalidaError(PipelineError):
@@ -57,6 +65,11 @@ class ContratoInvalidoError(PipelineError):
 class ServicioNoDisponibleError(PipelineError):
     """Ningún proveedor llegó a responder: caídos, sin cuota o sin red (como un HTTP 503).
     Reintentar más tarde tiene sentido, a diferencia de ContratoInvalidoError."""
+
+
+class CredencialesInvalidasError(PipelineError):
+    """Todos los proveedores rechazaron su API key (inválida, vencida o revocada).
+    Es un problema de configuración, no del servicio: reintentar no lo arregla."""
 
 
 # --------------------------------------------------------------------------- #
@@ -217,15 +230,20 @@ def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None
                 response = provider.generate(attempt_system, messages, tool)
             except LLMError as error:
                 # Transitorio (ya reintentado por el proveedor) o permanente: siguiente proveedor.
-                logger.warning("[%s] sin respuesta: %s", name, error)
-                calls.append({"provider": name, "model": provider.model, "outcome": "api_error",
-                              "prompt_tokens": 0, "completion_tokens": 0, "latency_s": None})
+                # Una key rechazada se registra aparte ("auth_error"): si el failover la tapa,
+                # la consulta sale bien, pero en las métricas se ve que la key está fallando.
+                outcome = "auth_error" if isinstance(error, AuthLLMError) else "api_error"
+                logger.warning("[%s] sin respuesta (%s): %s", name, outcome, error)
+                calls.append({"provider": name, "model": provider.model, "outcome": outcome,
+                              "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0,
+                              "latency_s": None, "api_attempts": None})
                 break
 
             any_response = True
             call = {"provider": name, "model": response.model,
                     "prompt_tokens": response.prompt_tokens,
                     "completion_tokens": response.completion_tokens,
+                    "cached_tokens": response.cached_tokens,
                     "latency_s": response.latency_s, "api_attempts": response.attempts}
             try:
                 validated = model_class.model_validate_json(response.text)
@@ -271,5 +289,9 @@ def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None
         raise config.ConfigError(f"Ningún proveedor tiene API key configurada ({', '.join(names)}).")
     tried = ", ".join(dict.fromkeys(call["provider"] for call in calls))
     if any_response:
-        raise ContratoInvalidoError(f"Ninguna respuesta cumplió el contrato. Proveedores probados: {tried}.")
-    raise ServicioNoDisponibleError(f"Ningún proveedor respondió. Proveedores probados: {tried}.")
+        raise ContratoInvalidoError(
+            f"Ninguna respuesta cumplió el contrato. Proveedores probados: {tried}.", calls=calls)
+    if all(call["outcome"] == "auth_error" for call in calls):
+        raise CredencialesInvalidasError(
+            f"Todos los proveedores rechazaron su API key: {tried}. Revisá el .env.", calls=calls)
+    raise ServicioNoDisponibleError(f"Ningún proveedor respondió. Proveedores probados: {tried}.", calls=calls)
