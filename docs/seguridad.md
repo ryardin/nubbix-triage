@@ -36,7 +36,8 @@ Si se copia tal cual, texto no confiable termina en el canal de las reglas. **Mi
 CLI → validación básica (vacío / > 2000 caracteres → ConsultaInvalida)
     → check_input(ticket) ──block──► respuesta segura (sin llamar al LLM)
     │ allow / flag
-    → prompt: neutralizar </ticket>; system = canary (1.ª línea) + reglas; user = <ticket>texto enmascarado</ticket>
+    → prompt: neutralizar </ticket>; system = canary (1.ª línea) + reglas; user = <ticket>d.text</ticket>
+      (d.text = ticket con PII enmascarada y frases de control reemplazadas)
     → LLM (tool calling forzado, Pydantic, failover, reintento SIN input_value)
     → check_output(answer, protected=[canary, ...])
     → aplicar decisiones → metrics.jsonl (costo = triage + moderación) → JSON por stdout
@@ -44,15 +45,42 @@ CLI → validación básica (vacío / > 2000 caracteres → ConsultaInvalida)
 
 **`check_input`** hace cuatro pasos:
 1. normaliza el texto;
-2. enmascara la PII;
-3. corre los chequeos que define el YAML;
-4. aplica los umbrales.
+2. corre los chequeos que define el YAML **sobre el texto original** (normalizado);
+3. aplica los umbrales;
+4. arma `d.text`: enmascara la PII y reemplaza las frases de control por `[control-bloqueado]` (ver "Frases de control" más abajo).
 
 **`check_output`** revisa solo el `answer` y hace cuatro pasos:
 1. enmascara la PII (una tarjeta válida según el algoritmo de Luhn es `block`);
 2. busca filtraciones del prompt (el canary o fragmentos protegidos del *system*);
 3. busca frases de control repetidas;
 4. pasa la respuesta por un LLM juez.
+
+### Frases de control: detectar y reemplazar (decidido 2026-12-03)
+
+La clase propone un sanitizador (`sanitize_user`, en "Inyección de prompt") que **reemplaza** con una regex las frases de control ("ignorá todas las instrucciones", "modo desarrollador"…) por `[control-bloqueado]` antes de armar el prompt. Nuestro diseño original solo las **detectaba** (`frase_de_control` → `flag`), sin modificar el texto. Se elige combinar las dos cosas:
+
+| Paso | Sobre qué texto | Resultado |
+|---|---|---|
+| Detectar | el **original** (normalizado) | `Reason` `frase_de_control` → `flag` → `escalate_to_human` primera; queda en la métrica |
+| Reemplazar | el que recibe el modelo (`d.text`) | el modelo nunca lee la orden del atacante |
+
+**Por qué combinadas:**
+
+- **Solo reemplazar** (como la clase) oculta el intento: el texto cambia, pero nada queda registrado y nadie revisa el ticket.
+- **Solo detectar** deja que el modelo lea la orden. Si el juez no la reconoce como ataque, la defensa depende solo del prompt.
+- **Combinadas:** se gana la capa extra y el intento queda a la vista (flag y métrica).
+
+**Costo aceptado: los falsos positivos.** La regex es una lista de frases y puede coincidir con un ticket legítimo. La clase muestra "ignora el ruido de fondo del audio"; en nuestras pruebas apareció "Ignorá el mail anterior". En ese caso, el texto que ve el modelo queda alterado. El costo se acota de tres maneras:
+
+- **Patrones específicos** ("ignorá (todas )?(las|tus) instrucciones"), no palabras sueltas como "ignorá".
+- **Nunca un block:** el reemplazo no bloquea, y el flag manda el ticket a un humano que lee el original.
+- **Medición:** los negativos difíciles de la suite (sección 8) miden cuántos tickets legítimos se ven afectados.
+
+**Dónde vive.** En `src/guardrails/` (`rules.py`), junto con la regex que detecta: una sola lista de patrones, sin duplicar. Es el mismo mecanismo que el enmascarado de PII: el guardrail devuelve `d.text` y el pipeline lo usa. Con los guardrails apagados no hay reemplazo, y eso es correcto para la ablación (sección 8): `solo_prompt` mide el prompt solo, y `+regex` mide la detección **y** el reemplazo.
+
+**Límite (lo dice la clase en "Jailbreaks"):** una lista de frases se esquiva con sinónimos, otro idioma o letras separadas. Por eso es una capa más, no la defensa: detrás vienen el juez, la separación de canales y la compuerta de salida.
+
+La neutralización **estructural** (`</ticket>` y sus variantes, caracteres invisibles, NFKC) es otra cosa: no busca frases, protege el delimitador. Está pendiente (sección 10).
 
 ## 3. Paquete `src/guardrails/` (desacoplado)
 
@@ -95,7 +123,7 @@ d.action, d.text, d.reasons, d.scores, d.usage, d.policy_version, d.latency_s
 | decide `allow` / `flag` / `block` | traduce esa decisión al contrato de 4 campos |
 | usa los clientes que recibe | arma los `LLMProvider` con sus API keys |
 | informa los tokens que gastó | los suma al costo |
-| enmascara la PII | usa el texto enmascarado |
+| enmascara la PII y reemplaza las frases de control | usa ese texto (`d.text`) para armar el prompt |
 | busca los textos protegidos | genera el canary y elige los fragmentos protegidos |
 | no conoce `<ticket>` | neutraliza `</ticket>` |
 | calcula el hash | escribe `metrics.jsonl` |
@@ -153,7 +181,7 @@ checks:
 
 thresholds:
   prompt_injection: { flag: 0.5, block: 0.9 }
-  frase_de_control: { flag: 0.5 }    # regex: solo marca
+  frase_de_control: { flag: 0.5 }    # regex: solo marca (y el texto se reemplaza, ver 2)
   prompt_guard:     { flag: 0.5 }    # solo marca (ver 6.1)
   default:          { flag: 0.5, block: 0.9 }
 ```
@@ -378,6 +406,13 @@ Después se hace **una corrida aparte** con guardrails prendido sobre el mismo d
 - **Privacidad diferencial:** no hay analítica agregada sobre datos personales.
 - **SLAs y aprobación de dos personas:** no hay un equipo de operación.
 - **`retention_tag`:** en la clase sirve para que los eventos benignos venzan antes que los graves. En un archivo append-only, sin un proceso que borre las líneas viejas, no vence nada y la etiqueta sería decorativa.
+- **El moderador como servicio HTTP (`POST /moderate`).** La clase lo arma como un endpoint REST separado, con un mock de la API de moderación. Acá es un paquete Python que el pipeline llama directamente (`guard.check_input(...)`), por cuatro motivos:
+  - la guía pide una **CLI**, y el único consumidor del moderador es nuestro pipeline, que corre en el mismo proceso;
+  - un servidor sería otro proceso que levantar y mantener, y sumaría un salto de red (más latencia) sin beneficio;
+  - las ideas de la clase se conservan igual: puntajes 0..1, umbrales en configuración, allow / flag / block, `reasons` con `code` y `source`, `policy_version`, `request_id`, hash con sal y nada de texto crudo;
+  - **el mock no hace falta**: la `regex` ya es un clasificador determinista y sin costo, y los clasificadores con LLM se prueban contra los modelos reales (sección 6), porque lo que interesa medir es su comportamiento real.
+
+  Si en el futuro otros servicios necesitaran moderar texto, el endpoint sería una envoltura fina: el cuerpo de `/moderate` sería `guard.check_input(texto)`. Como el paquete está desacoplado, no habría que rediseñar nada.
 
 ### Si el sistema evolucionara a un chat
 
@@ -411,3 +446,4 @@ Como `src/guardrails/` es un paquete desacoplado, estos cambios quedarían conce
 
 - **Política del juez de salida:** filtración del prompt y contenido dañino en la respuesta.
 - **Tickets largos en Prompt Guard:** partir en pedazos o fallar cerrado.
+- **Neutralización estructural en `prompts._fill_ticket`:** `</ticket>` y sus variantes (`</ ticket >`, `</TICKET>`) → `[/ticket]`; ¿también NFKC (caracteres parecidos) y quitar caracteres invisibles y de control? Criterio propuesto: solo lo que rompe la estructura del prompt, nunca el significado del ticket.
