@@ -6,6 +6,9 @@ google-genai==3.6.1
 groq==1.7.0
 anthropic==2.12.0
 
+# Clasificador de contenido dañino de los guardrails (OpenAI Moderation API, gratuita)
+openai==3.63.0
+
 # Validación del contrato de salida
 pydantic==2.14.4
 
