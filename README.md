@@ -517,19 +517,67 @@ Las principales, con el detalle en `docs/seguridad.md` y en el historial de comm
 
 ## 12. Uso de IA durante el desarrollo
 
-> **PENDIENTE (completar o revisar):** prompts representativos usados con Claude Code durante el desarrollo y cómo influyeron.
+El desarrollo se hizo con **Claude Code** como asistente. Las reglas de trabajo fueron:
 
-El desarrollo se hizo con **Claude Code** como asistente, con estas reglas de trabajo: avanzar de a un punto, explicar cada decisión, probar primero en `pruebas/` y que los commits los hiciera la persona autora. Algunos prompts que cambiaron decisiones:
+- avanzar de a un punto y que el asistente explicara cada decisión antes de implementarla, para poder defenderla;
+- ante una pregunta, solo responder, sin editar código;
+- probar cada pieza primero con un script en `pruebas/` antes de tocar el código real;
+- que los commits y los pushes los hiciera la persona autora, después de revisar los cambios;
+- fijar los criterios de decisión de los evals **antes** de correrlos, para no acomodarlos a los resultados.
+
+### Prompts que cambiaron decisiones
+
+**Contrato y errores**
 
 | Prompt (resumido) | Cómo influyó |
 |---|---|
 | "No me cierra el 1, podríamos incorporar el 0 o el 5" | Se agregó `confidence 0` para la respuesta segura y la clase `TriageOutput`, separada de lo que puede devolver el modelo |
-| "La regla de sin texto crudo en stderr: en desarrollo / homologación debería depender de un flag…" | Esquema de dos condiciones (`NUBBIX_ENV` + `LOG_RAW_TEXT`) con error en producción |
-| "¿Para qué usaríamos el identificador? ¿Por qué decís 'nunca lo menciones'?" | Se rediseñó el canary: línea neutra, al principio y aleatoria para ser única |
-| "¿Sería conveniente agregar tickets relacionados a la seguridad?" | 5 tickets de seguridad legítima en el dataset, que además sirven como negativos difíciles |
-| "Creo que deberíamos implementar OpenAI Moderation API" | Prueba comparativa: la Moderation API y el juez detectaron cada uno un caso que el otro perdía → los dos en modo `all` |
-| "Sí entiendo, no lo saques" (sobre el juez de salida) | Se mantuvo el juez de salida. En la prueba real fue el único que detectó un chiste fuera de rol |
-| "Che, pero si una key vence, ¿qué error da?" | `AuthLLMError` y el campo `auth_errors` en las métricas |
+| "Che, pero si una key vence, ¿qué error da?" | `AuthLLMError`, el código de salida 78 para credenciales rechazadas y el campo `auth_errors` en las métricas |
+| "La regla de sin texto crudo en stderr: en desarrollo / homologación debería depender de un flag…" | Esquema de dos condiciones (`NUBBIX_ENV` + `LOG_RAW_TEXT`) con error si se activa en producción |
+
+**Seguridad**
+
+| Prompt (resumido) | Cómo influyó |
+|---|---|
+| "¿Se implementaría un sanitizador? Ahondemos esto" / "¿solo detecta `</ticket>` o lo podemos usar para otras cosas?" | El sanitizador pasó de cerrar la etiqueta a normalizar (NFKC), quitar caracteres invisibles y neutralizar cualquier variante de `<ticket>` |
+| "¿Para qué usaríamos el identificador? ¿Por qué decís 'nunca lo menciones'?" / "¿Serviría ponerlo en mayúsculas?" | Se rediseñó el canary: línea neutra, al principio y aleatoria. Lo que se busca es **detectar** la filtración, no esconder el valor |
+| "En el material, ¿usan expresiones regulares para filtrar el input? Lo mencionaron como sanitizador en las reuniones" | Opción combinada: las frases de control se detectan (flag) **y** se reemplazan en el texto que ve el modelo |
+| "¿Por qué no hicimos el moderador como propone el curso?" | Se documentó la decisión de no usar un endpoint de moderación aparte (§9 de `docs/seguridad.md`) |
+| "Hoy no detectamos contenido dañino ni con Moderation ni con regex" / "Creo que deberíamos implementar OpenAI Moderation API" | Prueba comparativa: la Moderation API y el juez detectaron cada uno un caso que el otro perdía, así que quedaron los dos en modo `all` |
+| "¿En qué afecta el contenido dañino a un sistema clasificador?" | Contenido dañino en la entrada → solo flag (no ataca al modelo); en la salida → block |
+| "No entiendo, ¿sacamos al juez?" → "Sí entiendo, no lo saques" | Se mantuvo el juez de salida contra la propuesta de quitarlo. En la prueba real fue el único que detectó un chiste fuera de rol |
+| "Si este sistema evoluciona y se convierte en un chat, ¿sería un problema?" | Se documentó qué habría que rediseñar en un chat: el canary por conversación, un límite de largo acumulado y la detección de ataques repartidos en varios mensajes |
+
+**Evals**
+
+| Prompt (resumido) | Cómo influyó |
+|---|---|
+| "¿Sería conveniente agregar tickets relacionados a la seguridad? No veo ninguno" | 5 tickets de seguridad legítima en el dataset, que además sirven como negativos difíciles |
+| "Sí, detenela, limpiá los errores y mostrame el resumen parcial" (al agotarse la cuota de Groq) | Las filas con error se quitan de los **resultados de evals** y se retoman con `--resume`. En `data/metrics.jsonl`, en cambio, se conservan: es el registro de lo que pasó |
+| "Detenela y vamos con la 2" (al agotarse la cuota de Gemini) | La corrida de falsos positivos se hizo con Anthropic Haiku, aclarando en los resultados por qué y qué efecto tuvo en la latencia |
+
+**Documentación**
+
+| Prompt (resumido) | Cómo influyó |
+|---|---|
+| "Armá un gráfico lo más detallado posible para entender todo el flujo, en Mermaid" / "Armá un flujo sin detalles" | `docs/flujo.md` y `docs/flujo.pdf`: vista general, flujo completo, compuertas de seguridad y secuencia |
+| "En el README mejorá el uso con los ejemplos que me diste para explicarme cómo probar" | La guía de prueba paso a paso de §2 |
+
+### Correcciones a la IA
+
+El asistente se equivocó varias veces; revisar sus afirmaciones fue parte del trabajo:
+
+- **Afirmó que la PII no se enmascaraba en la entrada.** Sí se enmascara en `check_input`; se corrigió la explicación.
+- **Propuso quitar el juez de salida** por su costo en llamadas. Se rechazó, y la prueba real le dio la razón al juez.
+- **Propuso borrar de `metrics.jsonl` las filas de error por cuota.** Se descartó, porque las métricas deben registrar también las fallas.
+- **Los evals medían una latencia inflada**, porque incluían las pausas del runner. Se detectó al revisar los números y se pasó a usar la latencia del pipeline.
+- **La regex de frases de control fue primero demasiado amplia** (marcaba "dame las instrucciones") **y después demasiado estrecha** (no cubría conjugaciones). Se ajustó con casos de prueba.
+
+### Qué no se delegó
+
+- Las decisiones de diseño: las opciones las propuso el asistente con sus pros y contras, y la elección quedó registrada en `docs/seguridad.md` y en este README.
+- Los criterios para elegir la versión del prompt (§6), fijados antes de ver los resultados.
+- La revisión de cada cambio antes del commit.
 
 ---
 
