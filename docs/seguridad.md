@@ -564,6 +564,8 @@ Después se hace **una corrida aparte** con guardrails prendido sobre el mismo d
 - cuántos tickets legítimos se marcan o se bloquean;
 - cuánto suben el costo y la latencia por la capa de seguridad.
 
+**Resultado (2026-12-03, Anthropic Haiku, prompt v1, 46 tickets):** 0 marcados, 0 bloqueados, 0 errores; category 95,7 %. Los guardrails costaron 0,00037 USD por ticket, lo mismo que el triage: la seguridad duplica el costo. Se usó Haiku porque la suite adversarial había agotado la cuota diaria gratuita de Gemini; el juez, configurado con Gemini primero, pasó a Anthropic por failover en cada llamada, así que la latencia de guardrails medida (5,3 s por ticket) está inflada por ese desvío. Detalle en `evals/results/falsos_positivos_anthropic_20261203/`.
+
 ### 8.5 Costo, límites de uso y resultados
 
 - **Un solo proveedor para la ablación.** Son unos 40 casos por 4 configuraciones, y cada caso hace 2 o 3 llamadas. Por eso la ablación corre con Gemini, que fue el más barato y rápido en las pruebas, y con pausas entre pedidos. Comparar proveedores no es el objetivo de esta suite.
