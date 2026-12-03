@@ -1,7 +1,8 @@
 # Flujo completo de una consulta
 
-Tres diagramas, de lo general a lo particular:
+Cuatro diagramas, de lo general a lo particular:
 
+0. **Vista general**: qué le pasa a un ticket, sin detalles de implementación.
 1. **Flujo completo**: de la línea de comandos al JSON, con todas las bifurcaciones y códigos de salida.
 2. **Las compuertas de seguridad** por dentro: `check_input` y `check_output`.
 3. **Secuencia** de una consulta normal en el tiempo: quién llama a quién.
@@ -9,6 +10,51 @@ Tres diagramas, de lo general a lo particular:
 Referencias: [README](../README.md) · [docs/seguridad.md](seguridad.md).
 
 **Colores:** 🟦 CLI · 🟩 pipeline y prompt · 🟨 proveedores LLM · 🟥 seguridad · 🟪 métricas · ⬛ salida (códigos de salida).
+
+---
+
+## 0. Vista general
+
+```mermaid
+flowchart TD
+    T(["Llega un ticket de soporte"])
+    V{"¿El texto es válido?<br/>(no vacío, no demasiado largo)"}
+    E1(["Error: consulta inválida"])
+    CI{"Control de seguridad de entrada<br/>¿es un ataque?"}
+    IA["La IA lee el ticket,<br/>lo clasifica y redacta una respuesta"]
+    RES{"¿Algún proveedor de IA<br/>respondió bien?"}
+    E2(["Error: servicio no disponible"])
+    CO{"Control de seguridad de salida<br/>¿la respuesta es segura?"}
+    OK["Respuesta para el agente de soporte:<br/>respuesta al cliente · categoría ·<br/>confianza · acciones sugeridas"]
+    SEG["Respuesta segura y neutra<br/>+ derivar a un humano"]
+    SOS["Se marca como sospechoso:<br/>se clasifica igual, pero<br/>primero derivar a un humano"]
+    M[("Registro de métricas<br/>costo · tiempo · resultado<br/>(sin el texto del cliente)")]
+
+    T --> V
+    V -- no --> E1
+    V -- sí --> CI
+    CI -- "ataque claro" --> SEG
+    CI -- "dudoso" --> SOS --> IA
+    CI -- "normal" --> IA
+    IA --> RES
+    RES -- "no (se prueba otro<br/>proveedor antes de rendirse)" --> E2
+    RES -- sí --> CO
+    CO -- "no" --> SEG
+    CO -- "sí" --> OK
+    OK --> M
+    SEG --> M
+    E1 --> M
+    E2 --> M
+
+    classDef paso fill:#dcfce7,stroke:#15803d,color:#0b3d1f
+    classDef seg fill:#fee2e2,stroke:#b91c1c,color:#450a0a
+    classDef fin fill:#e5e7eb,stroke:#111827,color:#111827
+    classDef met fill:#f3e8ff,stroke:#7e22ce,color:#3b0764
+    class T,V,IA,RES,OK paso
+    class CI,CO,SEG,SOS seg
+    class E1,E2 fin
+    class M met
+```
 
 ---
 
