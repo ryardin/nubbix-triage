@@ -27,3 +27,14 @@ models:
     input: 0.10
     output: 0.50
     source: "https://platform.claude.com/docs/en/about-claude/pricing (prompts de hasta 100K tokens)"
+
+  # Modelos que usan SOLO los guardrails (el juez usa además los de arriba).
+  # La OpenAI Moderation API es gratuita: no tiene precio que registrar.
+  meta-llama/llama-prompt-guard-2-86m:
+    input: 0.04
+    output: 0.04
+    source: "https://www.morphllm.com/groq-pricing (tabla de Groq, octubre 2026)"
+  openai/gpt-oss-safeguard-20b:
+    input: 0.075
+    output: 0.30
+    source: "https://groq.com/blog/day-zero-support-for-openai-open-safety-model"

@@ -39,6 +39,8 @@ EXIT_CONFIG = 78          # EX_CONFIG: error de configuración
 # un mensaje claro en lugar de un traceback.
 try:
     from src import config, metrics
+    from src.guard_setup import build_guardrails
+    from src.guardrails import GuardrailsConfigError
     from src.pipeline import (
         DEFAULT_VERSION,
         ConsultaInvalidaError,
@@ -88,6 +90,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--provider", choices=list(config.PROVIDERS),
                         help="Usar solo este proveedor, sin failover. "
                              f"Por defecto se prueban en orden: {', '.join(config.PROVIDER_ORDER)}.")
+    parser.add_argument("--sin-guardrails", action="store_true",
+                        help="Desactiva la moderación de entrada y salida (solo para comparar; "
+                             "por defecto están activos).")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="Más detalle en stderr (proveedor usado, reintentos, tiempos).")
     return parser.parse_args(argv)
@@ -111,6 +116,7 @@ ERRORS = [
     (ContratoInvalidoError, "contrato_invalido", EXIT_BAD_CONTRACT, "contrato inválido"),
     (CredencialesInvalidasError, "credenciales_invalidas", EXIT_CONFIG, "credenciales"),
     (config.ConfigError, "config_error", EXIT_CONFIG, "configuración"),
+    (GuardrailsConfigError, "config_error", EXIT_CONFIG, "configuración de guardrails"),
 ]
 
 
@@ -160,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         version = resolve_version(args.prompt)
         ticket = read_ticket(args)
         providers = [args.provider] if args.provider else None
-        result = run(ticket, version=version, providers=providers)
+        guard = None if args.sin_guardrails else build_guardrails()
+        result = run(ticket, version=version, providers=providers, guard=guard)
     except KeyboardInterrupt:
         print("interrumpido", file=sys.stderr)
         return 130
@@ -171,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 metrics.append(metrics.build_record(
                     request_id=request_id, ticket=ticket, version=version, status=status,
                     calls=error.calls if isinstance(error, PipelineError) else [],
+                    guard_input=error.guard_input if isinstance(error, PipelineError) else None,
                     latency_s=time.perf_counter() - start,
                 ))
                 return exit_code
@@ -183,9 +191,11 @@ def main(argv: list[str] | None = None) -> int:
         result=result, latency_s=time.perf_counter() - start,
     ))
     print(result.output.model_dump_json(indent=2))
-    logger.info("proveedor=%s modelo=%s prompt=%s reintentos=%d llamadas=%d seg=%.2f",
+    logger.info("proveedor=%s modelo=%s prompt=%s reintentos=%d llamadas=%d seg=%.2f guard=%s/%s",
                 result.provider, result.model, version, result.validation_retries,
-                len(result.calls), result.latency_s)
+                len(result.calls), result.latency_s,
+                result.guard_input.action if result.guard_input else "-",
+                result.guard_output.action if result.guard_output else "-")
     return EXIT_OK
 
 

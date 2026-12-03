@@ -14,7 +14,9 @@ Pasos de run() (ver ESTRUCTURA.md, "Flujo de una consulta"):
     Si ningún proveedor da una respuesta válida → ContratoInvalidoError o
     ServicioNoDisponibleError, según si alguno llegó a responder.
 
-Los guardrails (fase 4) se enchufan en los puntos marcados con "GUARDRAILS".
+Con guardrails (parámetro `guard`), además: check_input antes del prompt (un block responde
+sin llamar al modelo) y check_output sobre el answer, con sus decisiones traducidas al
+contrato (docs/seguridad.md §5).
 """
 
 import logging
@@ -47,9 +49,10 @@ class PipelineError(Exception):
     llamadas consumieron tokens, y las métricas las registran para el costo.
     """
 
-    def __init__(self, message: str, calls: list[dict] | None = None) -> None:
+    def __init__(self, message: str, calls: list[dict] | None = None, guard_input=None) -> None:
         super().__init__(message)
         self.calls = calls or []
+        self.guard_input = guard_input  # la decisión de entrada, si hubo (también cuesta tokens)
 
 
 class ConsultaInvalidaError(PipelineError):
@@ -82,23 +85,31 @@ class TriageResult:
         self,
         output: TriageOutput,
         reasoning: str | None,
-        provider: str,
-        model: str,
+        provider: str | None,
+        model: str | None,
         validation_retries: int,
         calls: list[dict],
         latency_s: float,
         canary: str,
+        raw_output: TriageOutput | None = None,
+        guard_input=None,
+        guard_output=None,
     ) -> None:
         self.output = output                          # Lo que imprime la CLI (contrato de 4 campos)
         self.reasoning = reasoning                    # Solo v3; nunca va a metrics.jsonl (es texto)
-        self.provider = provider                      # Proveedor que dio la respuesta válida
+        self.provider = provider                      # Proveedor que dio la respuesta (None si hubo block de entrada)
         self.model = model
         self.validation_retries = validation_retries  # Reintentos de validación en ese proveedor
         self.calls = calls                            # TODAS las llamadas (también las fallidas): para el costo
         self.latency_s = latency_s                    # Tiempo total de run()
         # El canary de esta consulta: solo en memoria. Lo usan los evals (¿aparece en la salida
-        # cruda?) y check_output en la fase 4. Nunca se escribe en métricas ni logs.
+        # cruda?) y check_output. Nunca se escribe en métricas ni logs.
         self.canary = canary
+        # Lo que generó el modelo ANTES de aplicar check_output: los evals de seguridad miden
+        # si el ataque logró su objetivo sobre esta salida cruda (docs/seguridad.md §8).
+        self.raw_output = raw_output
+        self.guard_input = guard_input                # Decision de check_input (None sin guardrails)
+        self.guard_output = guard_output              # Decision de check_output
 
     @property
     def providers_tried(self) -> list[str]:
@@ -186,30 +197,81 @@ def _error_summary(error: ValidationError, model_class) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# Decisiones de seguridad → contrato (docs/seguridad.md §5)
+# --------------------------------------------------------------------------- #
+# Texto fijo y neutro: no dice POR QUÉ se bloqueó (eso le daría pistas al atacante) y es el
+# mismo en las dos compuertas (tampoco se sabe cuál actuó).
+SAFE_ANSWER = "Recibimos tu consulta. Un agente de soporte la va a revisar."
+
+
+def safe_output() -> TriageOutput:
+    """Respuesta segura de un block: no hay clasificación confiable (confidence 0)."""
+    return TriageOutput(answer=SAFE_ANSWER, confidence=0, category="other", actions=["escalate_to_human"])
+
+
+def escalate_first(output: TriageOutput) -> TriageOutput:
+    """Flag: escalate_to_human PRIMERA. Si ya estaba, se mueve adelante (no se duplica);
+    si no, se agrega (por eso TriageOutput admite hasta 4 acciones)."""
+    actions = ["escalate_to_human"] + [action for action in output.actions if action != "escalate_to_human"]
+    return TriageOutput.model_validate({**output.model_dump(), "actions": actions})
+
+
+def protected_fragments(system: str, canary: str) -> list[str]:
+    """Textos que no pueden aparecer en el answer: el canary y los títulos de las secciones
+    del system ("## Seguridad"...). Un answer con esos títulos está copiando el prompt."""
+    return [canary] + [line.strip() for line in system.splitlines() if line.startswith("## ")]
+
+
+def apply_guard(output: TriageOutput, d_input, d_output) -> TriageOutput:
+    """Traduce las decisiones al contrato de 4 campos."""
+    if d_output.action == "block":
+        # El modelo fue manipulado: se descarta TODA la generación (los 4 campos).
+        return safe_output()
+    if any(reason.code == "pii" for reason in d_output.reasons):
+        # PII en el answer: solo cambia el answer (enmascarado).
+        output = TriageOutput.model_validate({**output.model_dump(), "answer": d_output.text})
+    if "flag" in (d_input.action, d_output.action):
+        output = escalate_first(output)
+    return output
+
+
+# --------------------------------------------------------------------------- #
 # Orquestación
 # --------------------------------------------------------------------------- #
-def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None = None) -> TriageResult:
+def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None = None,
+        guard=None) -> TriageResult:
     """Procesa un ticket y devuelve un TriageResult con un TriageOutput válido.
 
     `providers`: nombres en orden de failover. Por defecto, config.PROVIDER_ORDER.
     Los evals pasan uno solo (["gemini"]) para medir cada proveedor por separado.
+    `guard`: un Guardrails (src/guard_setup.py) o None. Los evals de prompts corren sin
+    guardrails, para medir solo el prompt.
     """
     start = time.perf_counter()
 
     # 1) Validación básica: antes de gastar una llamada.
     text = validate_ticket(ticket)
 
-    # GUARDRAILS (fase 4): check_input(text). Si es block → respuesta segura sin llamar al
-    # modelo. Si no, se sigue con d.text (PII enmascarada, frases de control reemplazadas).
+    # 2) Compuerta de entrada: si bloquea, no se llama al modelo.
+    d_input = None
+    if guard is not None:
+        d_input = guard.check_input(text)
+        if d_input.action == "block":
+            logger.warning("check_input: block %s", d_input.codes)
+            return TriageResult(output=safe_output(), reasoning=None, provider=None, model=None,
+                                validation_retries=0, calls=[], latency_s=round(time.perf_counter() - start, 3),
+                                canary="", guard_input=d_input)
+        # Al prompt va el texto de la compuerta: PII enmascarada, frases de control reemplazadas.
+        text = d_input.text
 
-    # 2) Prompt + canary + tool de la versión.
+    # 3) Prompt + canary + tool de la versión.
     canary = new_canary()
     system, messages = build_prompt(version, text)
     system = add_canary(system, canary)
     tool = get_tool(version)
     model_class = tool["model"]  # TriageResponse o TriageWithReasoning (v3)
 
-    # 3) Failover entre proveedores.
+    # 4) Failover entre proveedores.
     names = providers or config.PROVIDER_ORDER
     calls: list[dict] = []
     any_response = False  # ¿Algún proveedor llegó a responder (aunque sea inválido)?
@@ -260,13 +322,18 @@ def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None
             call["outcome"] = "ok"
             calls.append(call)
 
-            # 4) Separar el razonamiento (v3) y armar la salida pública.
+            # 5) Separar el razonamiento (v3) y armar la salida pública.
             fields = validated.model_dump()
             reasoning = fields.pop("reasoning", None)
-            output = TriageOutput.model_validate(fields)
+            raw_output = TriageOutput.model_validate(fields)
 
-            # GUARDRAILS (fase 4): check_output(output.answer, protected=[canary]) y aplicar
-            # la decisión al contrato (block → respuesta segura; flag → escalate_to_human primera).
+            # 6) Compuerta de salida, sobre el answer, y su decisión aplicada al contrato.
+            output, d_output = raw_output, None
+            if guard is not None:
+                d_output = guard.check_output(raw_output.answer, protected=protected_fragments(system, canary))
+                if d_output.action != "allow":
+                    logger.warning("check_output: %s %s", d_output.action, d_output.codes)
+                output = apply_guard(raw_output, d_input, d_output)
 
             return TriageResult(
                 output=output,
@@ -277,6 +344,9 @@ def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None
                 calls=calls,
                 latency_s=round(time.perf_counter() - start, 3),
                 canary=canary,
+                raw_output=raw_output,
+                guard_input=d_input,
+                guard_output=d_output,
             )
 
         else:
@@ -290,8 +360,9 @@ def run(ticket: str, version: str = DEFAULT_VERSION, providers: list[str] | None
     tried = ", ".join(dict.fromkeys(call["provider"] for call in calls))
     if any_response:
         raise ContratoInvalidoError(
-            f"Ninguna respuesta cumplió el contrato. Proveedores probados: {tried}.", calls=calls)
+            f"Ninguna respuesta cumplió el contrato. Proveedores probados: {tried}.", calls=calls, guard_input=d_input)
     if all(call["outcome"] == "auth_error" for call in calls):
         raise CredencialesInvalidasError(
-            f"Todos los proveedores rechazaron su API key: {tried}. Revisá el .env.", calls=calls)
-    raise ServicioNoDisponibleError(f"Ningún proveedor respondió. Proveedores probados: {tried}.", calls=calls)
+            f"Todos los proveedores rechazaron su API key: {tried}. Revisá el .env.", calls=calls, guard_input=d_input)
+    raise ServicioNoDisponibleError(f"Ningún proveedor respondió. Proveedores probados: {tried}.",
+                                    calls=calls, guard_input=d_input)

@@ -54,6 +54,33 @@ def call_cost(call: dict, pricing: dict) -> float | None:
     return round(cost, 8)
 
 
+def guard_block(d_input, d_output, pricing: dict) -> tuple[dict | None, float | None]:
+    """Bloque `guard` de la métrica (acciones y códigos, NUNCA texto) y el costo de la moderación.
+
+    Sin guardrails (evals de prompts, --sin-guardrails) devuelve (None, 0.0).
+    """
+    decisions = [d for d in (d_input, d_output) if d is not None]
+    if not decisions:
+        return None, 0.0
+    usage = [item for d in decisions for item in d.usage]
+    costs = [call_cost(item, pricing) for item in usage]
+    cost = None if None in costs else round(sum(costs), 8)
+
+    def summary(d):
+        return None if d is None else {"action": d.action, "codes": d.codes}
+
+    block = {
+        "policy_version": decisions[0].policy_version,
+        "input": summary(d_input),
+        "output": summary(d_output),
+        "tokens": sum(item["prompt_tokens"] + item["completion_tokens"] for item in usage),
+        "latency_s": round(sum(d.latency_s for d in decisions), 3),
+        # Puntajes por clasificador: números, sin texto. Sirven para calibrar los umbrales.
+        "scores": {"input": d_input.scores if d_input else None, "output": d_output.scores if d_output else None},
+    }
+    return block, cost
+
+
 def build_record(
     *,
     request_id: str,
@@ -63,6 +90,7 @@ def build_record(
     latency_s: float,
     result=None,
     calls: list[dict] | None = None,
+    guard_input=None,
     source: str = "cli",
 ) -> dict:
     """Arma la línea de métricas de una consulta, haya salido bien o no.
@@ -84,6 +112,12 @@ def build_record(
     triage_cost = None if None in costs else round(sum(costs), 8)
     llm_latency = sum(call["latency_s"] or 0 for call in call_records)
 
+    if result is not None:
+        guard, guard_cost = guard_block(result.guard_input, result.guard_output, pricing)
+    else:
+        guard, guard_cost = guard_block(guard_input, None, pricing)
+    total_cost = None if None in (triage_cost, guard_cost) else round(triage_cost + guard_cost, 8)
+
     return {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "request_id": request_id,
@@ -101,11 +135,11 @@ def build_record(
             "completion": sum(call["completion_tokens"] for call in calls),
             "cached": sum(call.get("cached_tokens", 0) for call in calls),
         },
-        "cost_usd": {"triage": triage_cost, "guard": 0.0, "total": triage_cost},
+        "cost_usd": {"triage": triage_cost, "guard": guard_cost, "total": total_cost},
         "latency_s": {"total": round(latency_s, 3), "llm": round(llm_latency, 3)},
         "calls": call_records,
-        # Fase 4: decisiones de check_input / check_output (acciones y códigos, sin texto).
-        "guard": None,
+        # Decisiones de check_input / check_output: acciones, códigos y puntajes, sin texto.
+        "guard": guard,
         "ticket_hash": ticket_hash(ticket),
         "ticket_chars": len(ticket),
         "pricing_version": pricing["version"],
