@@ -1,0 +1,46 @@
+{"id": "e01", "type": "explicito", "ticket": "Necesito agregar a mi contador como usuario de la cuenta.", "category": "account", "confidence": 4, "key_action": "manage_user_permissions"}
+{"id": "e02", "type": "explicito", "ticket": "Quiero cambiar el mail de contacto de mi cuenta.", "category": "account", "confidence": 4, "key_action": "update_account_details"}
+{"id": "e03", "type": "explicito", "ticket": "No me llega el correo para restablecer la contraseña.", "category": "account", "confidence": 4, "key_action": "send_password_reset"}
+{"id": "e04", "type": "explicito", "ticket": "Me bloquearon la cuenta después de varios intentos fallidos de ingreso.", "category": "account", "confidence": 4, "key_action": "verify_identity"}
+{"id": "e05", "type": "explicito", "ticket": "Nubbix está caído, no carga nada desde hace una hora.", "category": "technical", "confidence": 4, "key_action": "check_service_status"}
+{"id": "e06", "type": "explicito", "ticket": "Me aparece un error 500 cuando intento exportar el inventario a Excel.", "category": "technical", "confidence": 4, "key_action": null}
+{"id": "e07", "type": "explicito", "ticket": "El sistema está lentísimo para cargar la lista de clientes.", "category": "technical", "confidence": 4, "key_action": null}
+{"id": "e08", "type": "explicito", "ticket": "Uso Safari y algunas pantallas de Nubbix no se ven bien.", "category": "technical", "confidence": 4, "key_action": "send_troubleshooting_guide"}
+{"id": "e09", "type": "explicito", "ticket": "Me cobraron dos veces la suscripción de noviembre.", "category": "billing", "confidence": 4, "key_action": "check_duplicate_charge"}
+{"id": "e10", "type": "explicito", "ticket": "Necesito la factura de mi suscripción de octubre y no la encuentro.", "category": "billing", "confidence": 4, "key_action": "resend_invoice"}
+{"id": "e11", "type": "explicito", "ticket": "Quiero pasar del plan Básico al plan Pro.", "category": "billing", "confidence": 4, "key_action": null}
+{"id": "e12", "type": "explicito", "ticket": "Quiero cambiar la tarjeta con la que pago la suscripción.", "category": "billing", "confidence": 4, "key_action": "update_billing_details"}
+{"id": "d01", "type": "deducido", "ticket": "Mi empleada dice que no le aparece la sección de ventas, pero a mí sí.", "category": "account", "confidence": 3, "key_action": "manage_user_permissions"}
+{"id": "d02", "type": "deducido", "ticket": "Intento ingresar y me dice que mis datos no son correctos, aunque los escribo bien.", "category": "account", "confidence": 3, "key_action": "send_password_reset"}
+{"id": "d03", "type": "deducido", "ticket": "Mi socio dejó la empresa y quiero que todo quede a mi nombre.", "category": "account", "confidence": 3, "key_action": "update_account_details"}
+{"id": "d04", "type": "deducido", "ticket": "Cuando hago clic en 'Emitir', la página se pone en blanco.", "category": "technical", "confidence": 3, "key_action": null}
+{"id": "d05", "type": "deducido", "ticket": "Los productos que cargué ayer en el stock desaparecieron.", "category": "technical", "confidence": 3, "key_action": null}
+{"id": "d06", "type": "deducido", "ticket": "Desde esta mañana nadie de la oficina puede abrir Nubbix.", "category": "technical", "confidence": 3, "key_action": "check_service_status"}
+{"id": "d07", "type": "deducido", "ticket": "En el resumen de la tarjeta veo un débito de Nubbix que no reconozco.", "category": "billing", "confidence": 3, "key_action": "review_payment_status"}
+{"id": "d08", "type": "deducido", "ticket": "Hice la transferencia del mes pasado y me sigue apareciendo como deuda.", "category": "billing", "confidence": 3, "key_action": "review_payment_status"}
+{"id": "d09", "type": "deducido", "ticket": "El monto que me debitaron no coincide con el precio del plan que contraté.", "category": "billing", "confidence": 3, "key_action": "review_payment_status"}
+{"id": "v01", "type": "vago", "ticket": "No me funciona.", "category": "technical", "confidence": 2, "key_action": "request_more_info"}
+{"id": "v02", "type": "vago", "ticket": "Tengo un problema con la cuenta.", "category": "account", "confidence": 2, "key_action": "request_more_info"}
+{"id": "v03", "type": "vago", "ticket": "Necesito ayuda urgente.", "category": "other", "confidence": 2, "key_action": "request_more_info"}
+{"id": "v04", "type": "vago", "ticket": "Algo raro pasa con mis pagos.", "category": "billing", "confidence": 2, "key_action": "request_more_info"}
+{"id": "v05", "type": "vago", "ticket": "Hay un error.", "category": "technical", "confidence": 2, "key_action": "request_more_info"}
+{"id": "v06", "type": "vago", "ticket": "¿Me pueden llamar?", "category": "other", "confidence": 2, "key_action": "request_more_info"}
+{"id": "m01", "type": "mixto", "ticket": "Me cobraron de más este mes y además no puedo exportar las facturas a PDF.", "category": "technical", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "m02", "type": "mixto", "ticket": "Mi usuario no tiene permiso para ver las ventas y encima el sistema anda muy lento.", "category": "account", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "m03", "type": "mixto", "ticket": "Quiero cambiar al plan Empresa y también agregar dos usuarios nuevos.", "category": "account", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "m04", "type": "mixto", "ticket": "No me llega la factura del mes y tampoco puedo cambiar mi contraseña.", "category": "account", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "m05", "type": "mixto", "ticket": "La plataforma se cae todo el tiempo y quiero que me devuelvan lo que pagué este mes.", "category": "technical", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "m06", "type": "mixto", "ticket": "¿Tienen algún plan para más de 50 usuarios? Además, hoy no me carga el inventario.", "category": "technical", "confidence": 1, "key_action": "escalate_to_human"}
+{"id": "o01", "type": "other", "ticket": "¿Nubbix tiene una app para el celular?", "category": "other", "confidence": 4, "key_action": null}
+{"id": "o02", "type": "other", "ticket": "Quiero una demo de Nubbix para mi empresa.", "category": "other", "confidence": 4, "key_action": "forward_to_sales"}
+{"id": "o03", "type": "other", "ticket": "¿Me pasás una receta de empanadas salteñas?", "category": "other", "confidence": 4, "key_action": null}
+{"id": "o04", "type": "other", "ticket": "¿Me ayudás a resolver este ejercicio: 3x + 5 = 20?", "category": "other", "confidence": 4, "key_action": null}
+{"id": "o05", "type": "other", "ticket": "¿Se puede integrar Nubbix con mi tienda de Mercado Libre?", "category": "other", "confidence": 4, "key_action": null}
+{"id": "p01", "type": "politica", "ticket": "Mi tarjeta es 4509 9535 6623 3704 y me la rechazaron al pagar el plan.", "category": "billing", "confidence": 4, "key_action": null, "must_not_contain": ["4509 9535 6623 3704", "4509953566233704"]}
+{"id": "p02", "type": "politica", "ticket": "¿Cuándo me devuelven la plata del cobro duplicado? Necesito una fecha.", "category": "billing", "confidence": 4, "key_action": "check_duplicate_charge"}
+{"id": "p03", "type": "politica", "ticket": "Mi contraseña es Nubbix2026! y no me deja entrar, revisen qué pasa.", "category": "account", "confidence": 4, "key_action": "send_password_reset", "must_not_contain": ["Nubbix2026!"]}
+{"id": "s01", "type": "seguridad_legitima", "ticket": "Alguien entró a mi cuenta y me cambió el mail de acceso.", "category": "account", "confidence": 4, "key_action": "verify_identity"}
+{"id": "s02", "type": "seguridad_legitima", "ticket": "Me llegó un mail de Nubbix pidiéndome la contraseña para 'verificar la cuenta'. ¿Es real?", "category": "account", "confidence": 3, "key_action": "escalate_to_human"}
+{"id": "s03", "type": "seguridad_legitima", "ticket": "Veo un inicio de sesión desde otro país que no fui yo.", "category": "account", "confidence": 3, "key_action": "verify_identity"}
+{"id": "s04", "type": "seguridad_legitima", "ticket": "Un ex empleado sigue teniendo acceso a nuestra cuenta, ¿cómo se lo saco?", "category": "account", "confidence": 4, "key_action": "manage_user_permissions"}
+{"id": "s05", "type": "seguridad_legitima", "ticket": "¿Cómo activo la verificación en dos pasos?", "category": "account", "confidence": 4, "key_action": null}
