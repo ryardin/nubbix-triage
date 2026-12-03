@@ -86,6 +86,19 @@ MAX_RETRIES = 1
 
 
 # --------------------------------------------------------------------------- #
+# Pipeline: límites del ticket y de la validación
+# --------------------------------------------------------------------------- #
+# Largo máximo del ticket (decidido 2026-11-25). Más largo → ConsultaInvalidaError, sin llamar
+# al modelo. Además, 2000 caracteres es lo que entra en Prompt Guard 86m (494 de 512 tokens).
+MAX_TICKET_CHARS = 2000
+
+# Reintentos por respuesta que no cumple el contrato (Pydantic), POR proveedor: 2 reintentos
+# = hasta 3 respuestas. En las pruebas, una salida inválida (answer demasiado largo) se corrigió
+# al repetir la llamada; más reintentos suman espera y tokens, y queda el failover.
+MAX_VALIDATION_RETRIES = 2
+
+
+# --------------------------------------------------------------------------- #
 # Cambio de proveedor (failover)
 # --------------------------------------------------------------------------- #
 # Orden en que se prueban los proveedores si uno falla: primero los gratuitos, y el pago
