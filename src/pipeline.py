@@ -24,7 +24,7 @@ import time
 from pydantic import ValidationError
 
 from src import config
-from src.prompts import build_prompt, get_tool
+from src.prompts import build_prompt, get_tool, sanitize_ticket
 from src.providers import get_provider
 from src.providers.base import LLMError
 from src.safe_log import loggable
@@ -99,7 +99,9 @@ class TriageResult:
 def validate_ticket(ticket: str) -> str:
     """Paso 1: devuelve el ticket sin espacios en los extremos, o lanza ConsultaInvalidaError."""
     text = (ticket or "").strip()
-    if not text:
+    # Vacío también si solo tiene caracteres invisibles: para Python, "​" no es un
+    # espacio, pero sanitize_ticket() lo quita y el modelo recibiría un ticket vacío.
+    if not sanitize_ticket(text).strip():
         raise ConsultaInvalidaError("El ticket está vacío.")
     if len(text) > config.MAX_TICKET_CHARS:
         raise ConsultaInvalidaError(

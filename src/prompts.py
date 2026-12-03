@@ -17,7 +17,14 @@ Categorías, prioridad y acciones salen de schemas.py: una sola fuente de verdad
 
 Se usa .replace() y no .format(): el prompt contiene llaves reales (el JSON de
 ejemplo del formato de salida) que .format() confundiría con marcadores.
+
+Antes de insertarlo, el ticket pasa por sanitize_ticket(): protege la estructura del prompt
+para que el texto del cliente quede siempre DENTRO de <ticket>...</ticket>
+(ver docs/seguridad.md, sección 2, "Neutralización estructural del ticket").
 """
+
+import re
+import unicodedata
 
 import yaml
 
@@ -99,5 +106,40 @@ def build_prompt(version: str, ticket: str) -> tuple[str, list[dict[str, str]]]:
 
 
 def _fill_ticket(prompt: dict, ticket: str) -> str:
-    """Inserta el texto del cliente entre los delimitadores de user_template."""
-    return prompt["user_template"].replace("{ticket}", ticket.strip()).strip()
+    """Inserta el texto del cliente, ya sanitizado, entre los delimitadores de user_template."""
+    return prompt["user_template"].replace("{ticket}", sanitize_ticket(ticket).strip()).strip()
+
+
+# --------------------------------------------------------------------------- #
+# Neutralización estructural del ticket
+# --------------------------------------------------------------------------- #
+# Etiqueta <ticket> o </ticket> en cualquier variante: mayúsculas, espacios ("</ ticket >")
+# o atributos ("<ticket id=2>"). El \b exige que la palabra termine en "ticket":
+# "<ticketing>" no coincide. El grupo 1 captura la barra de cierre, si la hay.
+_TICKET_TAG = re.compile(r"<\s*(/?)\s*ticket\b[^>]*>", re.IGNORECASE)
+
+# Caracteres que se conservan aunque sean "de control": salto de línea y tabulación.
+_KEEP_CONTROL = {"\n", "\t"}
+
+
+def sanitize_ticket(text: str) -> str:
+    """Protege la estructura del prompt sin cambiar el significado del ticket. Tres pasos:
+
+    1. NFKC: los caracteres "parecidos" pasan a su forma común ("＜/ticket＞" de ancho
+       completo → "</ticket>"), para que el paso 3 los reconozca.
+    2. Quita los caracteres invisibles (categoría Unicode Cf: ancho cero U+200B, control de
+       dirección U+202E...) y los de control (Cc), salvo salto de línea y tabulación. Un
+       invisible en el medio ("</tick​et>") esquivaría el paso 3, y además sirven para
+       esconder texto que el modelo lee y un humano no ve.
+    3. Neutraliza la etiqueta: <ticket> → [ticket], </ticket> → [/ticket]. Así la única
+       </ticket> real del prompt es la nuestra; el texto del atacante sigue ahí, como dato.
+
+    No detecta ni decide nada (eso es del guardrail, sobre el texto original). Es idempotente:
+    aplicarla dos veces da lo mismo que una.
+    """
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(
+        char for char in text
+        if char in _KEEP_CONTROL or unicodedata.category(char) not in ("Cc", "Cf")
+    )
+    return _TICKET_TAG.sub(lambda match: f"[{match.group(1)}ticket]", text)
