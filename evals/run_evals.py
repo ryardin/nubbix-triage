@@ -203,7 +203,8 @@ def run_provider(provider: str, versions: list[str], dataset: list[dict], run_di
             mark = "ok " if row.get("category") == item["category"] else "MAL" if row["status"] == "ok" else "ERR"
             log(f"   [{provider}] {version} {number}/{len(pending)} {item['id']} {mark} "
                 f"{row.get('category', row['status'])}")
-            time.sleep(PAUSE_S.get(provider, 1.0))
+            # Con guardrails, cada ticket hace ~3 llamadas (triage + juez de entrada y de salida).
+            time.sleep(PAUSE_S.get(provider, 1.0) * (3 if guard is not None else 1))
 
 
 # --------------------------------------------------------------------------- #
