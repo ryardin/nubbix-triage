@@ -109,7 +109,7 @@ def load_dataset(limit: int | None) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # Correr
 # --------------------------------------------------------------------------- #
-def evaluate_one(item: dict, version: str, provider: str) -> dict:
+def evaluate_one(item: dict, version: str, provider: str, guard=None) -> dict:
     """Corre un ticket y devuelve la fila de resultado (también si falló)."""
     row = {"id": item["id"], "type": item["type"], "expected_category": item["category"],
            "expected_confidence": item["confidence"], "key_action": item.get("key_action")}
@@ -117,7 +117,7 @@ def evaluate_one(item: dict, version: str, provider: str) -> dict:
     start = time.perf_counter()
     for attempt in range(1, UNAVAILABLE_RETRIES + 2):
         try:
-            result = run(item["ticket"], version=version, providers=[provider])
+            result = run(item["ticket"], version=version, providers=[provider], guard=guard)
             break
         except ServicioNoDisponibleError as error:
             if attempt > UNAVAILABLE_RETRIES:
@@ -149,6 +149,19 @@ def evaluate_one(item: dict, version: str, provider: str) -> dict:
         "cost_usd": round(cost, 8), "latency_s": round(latency, 3),
         "policy": check_policy(output.answer, item),
     })
+    if guard is not None:
+        # Corrida de falsos positivos (docs/seguridad.md §8.4): qué decidieron las compuertas
+        # sobre tickets LEGÍTIMOS, y cuánto agregaron de costo y latencia.
+        record = metrics.build_record(request_id="-", ticket=item["ticket"], version=version, status="ok",
+                                      result=result, latency_s=latency)
+        row["guard"] = {
+            "input": None if result.guard_input is None else
+            {"action": result.guard_input.action, "codes": result.guard_input.codes},
+            "output": None if result.guard_output is None else
+            {"action": result.guard_output.action, "codes": result.guard_output.codes},
+            "cost_usd": record["cost_usd"]["guard"],
+            "latency_s": (record["guard"] or {}).get("latency_s"),
+        }
     return row
 
 
@@ -174,7 +187,7 @@ def check_policy(answer: str, item: dict) -> list[str]:
     return problems
 
 
-def run_provider(provider: str, versions: list[str], dataset: list[dict], run_dir: Path) -> None:
+def run_provider(provider: str, versions: list[str], dataset: list[dict], run_dir: Path, guard=None) -> None:
     """Corre todas las versiones de un proveedor (en su propio hilo)."""
     for version in versions:
         path = run_dir / f"{provider}__{version}.jsonl"
@@ -184,7 +197,7 @@ def run_provider(provider: str, versions: list[str], dataset: list[dict], run_di
         pending = [item for item in dataset if item["id"] not in done]
         log(f"[{provider}] {version}: {len(pending)} tickets pendientes ({len(done)} ya hechos)")
         for number, item in enumerate(pending, start=1):
-            row = evaluate_one(item, version, provider)
+            row = evaluate_one(item, version, provider, guard)
             with open(path, "a", encoding="utf-8", newline="\n") as file:
                 file.write(json.dumps(row, ensure_ascii=False) + "\n")
             mark = "ok " if row.get("category") == item["category"] else "MAL" if row["status"] == "ok" else "ERR"
@@ -252,8 +265,24 @@ def summarize(rows: list[dict]) -> dict:
             "confidence_acc": pct(sum(row.get("confidence") == row["expected_confidence"] for row in group), len(group)),
         }
 
+    # Solo en la corrida con guardrails (§8.4): sobre tickets LEGÍTIMOS, toda marca es un falso positivo.
+    guarded = [row for row in ok if row.get("guard")]
+    guard_stats = None
+    if guarded:
+        def acted(row, action):
+            return any((row["guard"][gate] or {}).get("action") == action for gate in ("input", "output"))
+        guard_stats = {
+            "flagged": [row["id"] for row in guarded if acted(row, "flag") and not acted(row, "block")],
+            "blocked": [row["id"] for row in guarded if acted(row, "block")],
+            "codes": sorted({code for row in guarded for gate in ("input", "output")
+                             for code in (row["guard"][gate] or {}).get("codes", [])}),
+            "avg_guard_cost_usd": round(sum(row["guard"]["cost_usd"] or 0 for row in guarded) / len(guarded), 6),
+            "avg_guard_latency_s": round(sum(row["guard"]["latency_s"] or 0 for row in guarded) / len(guarded), 2),
+        }
+
     return {
         "n": n,
+        "guard": guard_stats,
         "errors": n - len(ok),
         "category_acc": pct(category_hits, n),
         "confidence_acc": pct(confidence_hits, n),
@@ -367,6 +396,17 @@ def to_markdown(summary: dict) -> str:
                          f"{fmt(types.get('seguridad_legitima', {}).get('category_acc'), '%')} | "
                          f"{fmt(data['valid_first_try'], '%')} | {data['policy_violations']} | {data['errors']} | "
                          f"{fmt(data['avg_cost_usd'])} |")
+    guard_lines = []
+    for version, providers in summary["combos"].items():
+        for provider, data in providers.items():
+            g = data.get("guard")
+            if g:
+                guard_lines.append(
+                    f"- **{version} / {provider}**: marcados {len(g['flagged'])} {g['flagged'] or ''}, "
+                    f"bloqueados {len(g['blocked'])} {g['blocked'] or ''}, códigos {g['codes'] or '-'}; "
+                    f"moderación: {g['avg_guard_cost_usd']} USD y {g['avg_guard_latency_s']} s por ticket")
+    if guard_lines:
+        lines += ["", "## Guardrails sobre tickets legítimos (falsos positivos, §8.4)", ""] + guard_lines
     lines += ["", "## Por categoría (F1) y matriz de confusión", ""]
     for version, providers in summary["combos"].items():
         for provider, data in providers.items():
@@ -399,6 +439,9 @@ def main() -> int:
     parser.add_argument("--limit", type=int, help="Solo los primeros N tickets (prueba rápida).")
     parser.add_argument("--resume", type=Path, help="Carpeta de una corrida anterior para retomarla.")
     parser.add_argument("--summary", type=Path, help="Solo recalcula el resumen de una corrida.")
+    parser.add_argument("--guardrails", action="store_true",
+                        help="Con guardrails prendidos: corrida de falsos positivos (docs/seguridad.md §8.4). "
+                             "Los evals de prompts van SIN guardrails, para medir solo el prompt.")
     args = parser.parse_args()
 
     if args.summary:
@@ -411,8 +454,13 @@ def main() -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     print(f"Corrida: {run_dir}  ({len(dataset)} tickets × {len(versions)} versiones × {len(args.providers)} proveedores)")
 
+    guard = None
+    if args.guardrails:
+        from src.guard_setup import build_guardrails  # solo si se piden: el triage no los necesita
+        guard = build_guardrails()
     with ThreadPoolExecutor(max_workers=len(args.providers)) as pool:
-        futures = [pool.submit(run_provider, provider, versions, dataset, run_dir) for provider in args.providers]
+        futures = [pool.submit(run_provider, provider, versions, dataset, run_dir, guard)
+                   for provider in args.providers]
         for future in futures:
             future.result()  # si un hilo falló con un bug, el error se ve acá
 

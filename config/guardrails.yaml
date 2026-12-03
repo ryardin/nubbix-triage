@@ -4,6 +4,10 @@
 
 policy_version: "2026-12-03"
 
+# Compuerta de salida (check_output). false = el answer pasa sin revisar: solo para la
+# ablación de la fase 5, que mide cuánto aporta cada capa.
+output_gate: true
+
 # --------------------------------------------------------------------------- #
 # Clientes: los arma el PIPELINE (src/guard_setup.py); guardrails solo usa los nombres.
 # --------------------------------------------------------------------------- #

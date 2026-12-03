@@ -50,6 +50,8 @@ class Guardrails:
         self.thresholds = config["thresholds"]
         self.clients = clients
         self.judge_policies = config.get("judge_policies", {})
+        # La compuerta de salida se puede apagar (ablación, docs/seguridad.md §8.3).
+        self.output_gate = bool(config.get("output_gate", True))
 
         regex = config.get("regex", {})
         self.input_regex = RegexClassifier([Rule(**rule) for rule in regex.get("input", [])])
@@ -122,6 +124,9 @@ class Guardrails:
         """Sobre el answer. Pasos fijos (PII, textos protegidos, frases de control repetidas)
         y después los checks de salida del YAML."""
         start = time.perf_counter()
+        if not self.output_gate:
+            # Apagada desde el YAML: el answer pasa sin cambios.
+            return Decision("allow", text, [], {}, [], self.policy_version, 0.0)
         text = normalize(text)
         reasons = []
 
