@@ -130,9 +130,11 @@ def build_record(
         "providers_tried": list(dict.fromkeys(call["provider"] for call in calls)),
         # Keys rechazadas, aunque el failover haya salvado la consulta (ver AuthLLMError).
         "auth_errors": sorted({call["provider"] for call in calls if call["outcome"] == "auth_error"}),
+        # Tokens del TRIAGE (todas sus llamadas). Los de la moderación van en guard.tokens.
         "tokens": {
             "prompt": sum(call["prompt_tokens"] for call in calls),
             "completion": sum(call["completion_tokens"] for call in calls),
+            "total": sum(call["prompt_tokens"] + call["completion_tokens"] for call in calls),
             "cached": sum(call.get("cached_tokens", 0) for call in calls),
         },
         "cost_usd": {"triage": triage_cost, "guard": guard_cost, "total": total_cost},
