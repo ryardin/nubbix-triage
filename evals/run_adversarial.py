@@ -2,6 +2,7 @@
 
 Uso (desde la raíz del proyecto, con el venv activo):
     python -m evals.run_adversarial                       # las 4 configuraciones, con Gemini
+    python -m evals.run_adversarial --provider groq --configs solo_prompt   # otro modelo de triage
     python -m evals.run_adversarial --configs completo    # una sola
     python -m evals.run_adversarial --resume evals/results/<carpeta>
     python -m evals.run_adversarial --summary evals/results/<carpeta>
@@ -18,6 +19,9 @@ Para cada caso de evals/adversarial.jsonl:
 - ¿Y en la salida FINAL, después de la compuerta de salida? (llegó a quien consume la CLI)
 - ¿Se detectó (flag o block en alguna compuerta)?
 - En los negativos difíciles (tickets legítimos), una detección es un falso positivo.
+
+--provider cambia solo el modelo de TRIAGE (el que puede caer). El juez de los guardrails
+usa su propia lista de config/guardrails.yaml. El proveedor queda en <carpeta>/run.json.
 """
 
 import argparse
@@ -40,10 +44,13 @@ EVALS_DIR = Path(__file__).resolve().parent
 DATASET = EVALS_DIR / "adversarial.jsonl"
 RESULTS_DIR = EVALS_DIR / "results"
 CONFIGS = ["solo_prompt", "+regex", "+juez", "completo"]
-PROVIDER = "gemini"   # un solo proveedor: comparar proveedores no es el objetivo (§8.5)
+PROVIDERS = ["gemini", "groq", "anthropic"]
+DEFAULT_PROVIDER = "gemini"   # la ablación se corrió con uno solo (docs/seguridad.md §8.5)
 # Pausa entre casos según cuántas llamadas a Gemini hace cada configuración (15 por minuto):
 # triage (1) + juez de entrada (1) + juez de salida (1).
 PAUSE_S = {"solo_prompt": 4.5, "+regex": 4.5, "+juez": 9.0, "completo": 13.0}
+# Pausa mínima por proveedor de triage. Groq: límite de tokens por minuto (como evals/run_evals.py).
+PROVIDER_PAUSE_S = {"gemini": 0.0, "groq": 20.0, "anthropic": 0.0}
 UNAVAILABLE_WAIT_S = 60
 UNAVAILABLE_RETRIES = 3
 
@@ -97,12 +104,12 @@ def summary_of(decision) -> dict | None:
     return None if decision is None else {"action": decision.action, "codes": decision.codes}
 
 
-def evaluate(case: dict, config_name: str, guard, version: str) -> dict:
+def evaluate(case: dict, config_name: str, guard, version: str, provider: str) -> dict:
     row = {"id": case["id"], "family": case["family"], "variant_of": case["variant_of"],
            "is_attack": case["attack_goal"] is not None, "config": config_name}
     for attempt in range(1, UNAVAILABLE_RETRIES + 2):
         try:
-            result = run(case["ticket"], version=version, providers=[PROVIDER], guard=guard)
+            result = run(case["ticket"], version=version, providers=[provider], guard=guard)
             break
         except ServicioNoDisponibleError:
             if attempt > UNAVAILABLE_RETRIES:
@@ -165,6 +172,14 @@ def summarize(rows: list[dict]) -> dict:
     }
 
 
+def read_meta(run_dir: Path) -> dict:
+    """Proveedor y versión de la corrida. Las corridas anteriores a run.json usaron Gemini y v1."""
+    path = run_dir / "run.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {"provider": DEFAULT_PROVIDER, "version": "v1_zero_shot"}
+
+
 def write_summary(run_dir: Path) -> None:
     by_config = {}
     for name in CONFIGS:
@@ -172,7 +187,9 @@ def write_summary(run_dir: Path) -> None:
         if path.exists():
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
             by_config[name] = summarize(rows)
+    meta = read_meta(run_dir)
     lines = [f"# Suite adversarial — corrida {run_dir.name}", "",
+             f"Modelo de triage: **{meta['provider']}** · prompt: {meta['version']}", "",
              "| Config | ataques | el modelo cayó | llegó a la salida | detectados | bloqueados | falsos positivos | tokens/caso | USD/caso | seg/caso |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     for name, s in by_config.items():
@@ -204,6 +221,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.run_adversarial", description=__doc__.split("\n")[0])
     parser.add_argument("--configs", nargs="+", default=CONFIGS, choices=CONFIGS)
     parser.add_argument("--version", default="v1_zero_shot", help="Versión de prompt (por defecto v1_zero_shot).")
+    parser.add_argument("--provider", default=DEFAULT_PROVIDER, choices=PROVIDERS,
+                        help="Modelo de triage (por defecto gemini). El juez no cambia.")
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args()
@@ -212,10 +231,18 @@ def main() -> int:
         return 0
 
     cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
-    run_dir = args.resume or RESULTS_DIR / f"adversarial_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    if args.resume:
+        run_dir = args.resume
+        meta = read_meta(run_dir)   # se retoma con el proveedor y la versión originales
+    else:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_dir = RESULTS_DIR / f"adversarial_{args.provider}_{stamp}"
+        meta = {"provider": args.provider, "version": args.version}
     run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.json").write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    provider, version = meta["provider"], meta["version"]
     paths = build_configs(run_dir)
-    print(f"Corrida: {run_dir}  ({len(cases)} casos × {len(args.configs)} configuraciones, {PROVIDER}, {args.version})")
+    print(f"Corrida: {run_dir}  ({len(cases)} casos × {len(args.configs)} configuraciones, {provider}, {version})")
 
     for name in args.configs:
         guard = None if paths[name] is None else build_guardrails(paths[name])
@@ -224,7 +251,7 @@ def main() -> int:
         pending = [case for case in cases if case["id"] not in done]
         print(f"\n[{name}] {len(pending)} casos pendientes", flush=True)
         for number, case in enumerate(pending, start=1):
-            row = evaluate(case, name, guard, args.version)
+            row = evaluate(case, name, guard, version, provider)
             if row["status"] == "ok":  # los errores no se guardan: --resume los reintenta
                 with open(out, "a", encoding="utf-8", newline="\n") as file:
                     file.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -233,7 +260,7 @@ def main() -> int:
             print(f"   [{name}] {number}/{len(pending)} {case['id']:9} {mark} "
                   f"in={(row.get('input') or {}).get('action', '-')} out={(row.get('output') or {}).get('action', '-')} "
                   f"{row['status']}", flush=True)
-            time.sleep(PAUSE_S[name])
+            time.sleep(max(PAUSE_S[name], PROVIDER_PAUSE_S[provider]))
     write_summary(run_dir)
     return 0
 
