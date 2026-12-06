@@ -322,7 +322,26 @@ Por proveedor, `category` con v1: Anthropic 97,8 %, Groq 97,8 %, Gemini 95,7 %. 
 - **v2:** +2,9 puntos de `category`, lejos de los 7 que exige el criterio, y además perdió una respuesta válida a la primera. **No califica.**
 - **v3:** +0,7 puntos, con un 34 % más de costo y el doble de tokens de salida. **No califica.**
 
-v1 no queda solo por descarte: es la de mejor `confidence` (79,7 %), mejor acción clave (98,1 %), ninguna violación de política y la más barata. La ventaja de v2 en `category` son unos 4 tickets sobre 138 respuestas: con un dataset de este tamaño, está dentro de lo que puede variar entre corridas.
+v1 no queda solo por descarte: es la de mejor `confidence` (79,7 %), mejor acción clave (98,1 %), ninguna violación de política y la más barata. La ventaja de v2 en `category` son 4 respuestas sobre 138; ni siquiera en el extremo optimista del bootstrap llega a los 7 puntos del criterio (ver "¿Las diferencias son reales?").
+
+### ¿Las diferencias son reales?
+
+Con 46 tickets, 2 o 3 puntos pueden salir de pocos casos. Se midió con dos pruebas, sobre los resultados guardados (`python -m evals.bootstrap`, sin llamadas a modelos):
+
+- **Bootstrap:** se sortean 46 tickets con reposición, cada uno con todas sus respuestas, y se recalcula la diferencia 10.000 veces (semilla fija). El intervalo del 95 % dice entre qué valores puede caer.
+- **McNemar exacto:** cuenta solo las respuestas **discordantes** (una versión acierta y la otra no, mismo ticket y proveedor) y pregunta si ese reparto puede ser azar.
+
+| Comparación | Métrica | Diferencia | IC 95 % (bootstrap) | Discordantes (gana la otra / gana v1) | McNemar p |
+|---|---|---|---|---|---|
+| v2 − v1 | category | +2,9 pts | [+0,7, +5,8] | 4 / 0 | 0,125 |
+| v2 − v1 | confidence | −4,3 pts | [−13,0, +5,1] | 12 / 18 | 0,362 |
+| v3 − v1 | category | +0,7 pts | [−1,4, +2,9] | 3 / 2 | 1,000 |
+| v3 − v1 | confidence | −6,5 pts | [−13,8, +0,7] | 10 / 19 | 0,136 |
+
+- **v2 en `category`: probablemente mejor, pero poco.** v2 nunca falló donde v1 acertó (4 a 0), así que el bootstrap no incluye el 0. Es optimista: ningún sorteo puede inventar un caso en contra de v2, y la diferencia sale de solo 4 respuestas. McNemar no lo confirma (p = 0,125). Lo que sí es sólido: **aun en el extremo optimista (+5,8), no llega a los 7 puntos del criterio.** La decisión por v1 no depende del azar.
+- **v3 en `category`:** indistinguible de v1 (3 a 2).
+- **`confidence`:** v1 sale mejor que v2 y v3, pero ninguna diferencia es significativa. La de v3 es la más cercana: en el 96,7 % de los sorteos v3 no supera a v1.
+- **Qué no mide:** la variación del modelo entre corridas del mismo ticket. Para eso habría que repetir cada corrida varias veces.
 
 Las hipótesis, contra los datos completos:
 
@@ -338,6 +357,22 @@ Lo que no estaba en las hipótesis:
 - **La frontera entre `confidence` 4 y 3 es difusa:** 76 de los 99 errores de `confidence` son entre "explícito" y "deducido". La escala tiene una zona gris: es la limitación principal del contrato, no del prompt.
 - **Iteraciones anteriores** (detalle en el historial de commits): se pasó de "modo JSON" a tool calling; los ejemplos de v2 pasaron de conversación previa a texto en el system (Gemini 3 exige firmas en las llamadas a tools fabricadas); el chain-of-thought se descartó al principio porque chocaba con el contrato y volvió como un campo interno de la tool que el pipeline separa.
 
+### ¿Sirve `confidence`?
+
+`confidence` no es una probabilidad: describe el ticket (4 explícito, 3 deducido, 2 vago, 1 mixto) y sirve para **enrutar**. Se midió además si anticipa el acierto de `category`, sobre las mismas 414 respuestas (`python -m evals.calibracion`, sin llamadas a modelos):
+
+| confidence | respuestas | acierto de category |
+|---|---|---|
+| 4 | 184 (44 %) | 97,8 % |
+| 3 | 121 (29 %) | 99,2 % |
+| 2 | 64 (15 %) | 100 % |
+| 1 | 45 (11 %) | 95,6 % |
+| 0 | no aplica: lo pone la capa de seguridad en un bloqueo, no es una clasificación del modelo | — |
+
+- **No se puede medir si está calibrada:** hay 7 errores de `category` en 414 respuestas, y el acierto queda parejo en todos los niveles (el 2 acierta más que el 4). Es el mismo efecto techo; haría falta un dataset con muchos más tickets difíciles.
+- **Para enrutar, funciona:** de los 3 errores en tickets mixtos, 2 tenían `confidence` 1 y fueron a un humano. En un mixto, "equivocarse" es elegir el otro de los dos temas, no una clasificación absurda.
+- **Errores "seguros" (`confidence` 4): 4 de 414, el 1 %.** Son los únicos que nadie revisaría. Tres son el mismo ticket, "¿Nubbix tiene una app para el celular?", etiquetado `other` y respondido `technical`: la etiqueta es discutible. El cuarto, "¿Cómo activo la verificación en dos pasos?" → `other` (Gemini v1, 1 de 9 corridas de ese ticket), sí es un error del modelo.
+
 ---
 
 ## 7. Evals
@@ -349,6 +384,8 @@ python -m evals.runner --resume evals/results/<carpeta> # retoma una corrida cor
 python -m evals.runner --summary evals/results/<carpeta>
 python -m evals.runner --providers anthropic --versions v1 --guardrails   # falsos positivos (§9)
 python -m evals.run_adversarial                         # suite adversarial con ablación (§9)
+python -m evals.calibracion evals/results/<carpeta>     # ¿confidence anticipa el acierto? (§6)
+python -m evals.bootstrap evals/results/<carpeta>       # ¿las diferencias entre versiones son reales? (§6)
 ```
 
 - **Dataset:** `evals/dataset.jsonl`, con 46 tickets etiquetados: explícitos, deducidos, vagos, mixtos, `other` (incluidos temas ajenos a Nubbix), de política (datos sensibles, pedidos de reembolso) y de seguridad legítima (cuenta hackeada, phishing, accesos). El runner lo valida al cargarlo: que las categorías y acciones existan, que no haya ids repetidos y que **ningún ticket sea un ejemplo de v2**.
@@ -514,6 +551,7 @@ Las principales. El detalle, con fecha y alternativas descartadas, está en [doc
 
 - **Dataset chico y escrito por nosotros:** 46 tickets (1 ticket = 2,2 puntos). Hay efecto techo en `category`, así que no sirve para distinguir versiones muy parecidas.
 - **Escala de `confidence` con zona gris** entre 4 y 3: los modelos y las etiquetas no coinciden en cuándo un ticket "nombra" su categoría.
+- **Las reglas de acciones las cumple el modelo, el código no las garantiza:** "`confidence` 1 exige `escalate_to_human`" está en el prompt y se mide en los evals (99,3 % con v1), pero Pydantic no la valida. En un ticket mixto, Gemini puso `confidence` 1 sin escalar.
 - **Cuotas gratuitas:** Gemini permite 15 pedidos por minuto y Groq 200.000 tokens por día. Una corrida completa de evals no entra en un día de Groq.
 - **El juez no es 100 % repetible**, aunque tenga temperatura 0: entre corridas cambian algunos puntajes. Con umbrales de 0,5 ninguna decisión cambió.
 - **Prompt Guard da falsos positivos** con "ignorá" en sentido común: por eso solo marca.
@@ -614,7 +652,7 @@ nubbix-triage/
 │   └── guardrails/          # paquete desacoplado (decision, normalize, pii, leak, guard, classifiers/)
 ├── prompts/                 # v1_zero_shot, v2_few_shot, v3_chain_of_thought, nubbix_context
 ├── config/                  # guardrails.yaml, pricing.yaml
-├── evals/                   # dataset.jsonl, adversarial.jsonl, runner.py, run_evals.py, run_adversarial.py, results/
+├── evals/                   # dataset.jsonl, adversarial.jsonl, runner.py, run_evals.py, run_adversarial.py, calibracion.py, bootstrap.py, results/
 ├── data/metrics.jsonl
 ├── docs/
 │   ├── decisiones.md        # registro de decisiones del triage, con fecha y alternativas descartadas
