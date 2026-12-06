@@ -131,3 +131,21 @@ Commit: `617ac14`.
 
   Se agregaron antes de correr los evals, para que la comparación entre versiones no mezcle dos cambios.
 - **Etiqueta de los tickets vagos:** se sigue la definición literal de cada categoría. "No me funciona" → `technical`; "Tengo un problema con la cuenta" → `account`; sin ninguna pista ("Necesito ayuda urgente") → `other`. Siempre con `confidence` 2. Hizo falta porque en las pruebas "No me funciona." dio `technical` en dos proveedores y `other` en otro.
+
+---
+
+## 2026-12-06 · Prueba en un clon limpio: Anthropic opcional también para el juez
+
+Se clonó el repo desde GitHub en una carpeta aparte y se siguió el README como lo haría un evaluador.
+
+- **Problema:** sin `ANTHROPIC_API_KEY`, la CLI salía con código 78. Anthropic está en la lista de respaldo del juez de los guardrails, y el armado exigía la key de todos los clientes. El README la declaraba opcional, y es el único proveedor pago.
+- **Decisión:** distinguir dos tipos de cliente.
+  - **Clasificador único** (Prompt Guard, Moderation API): sin key, sigue frenando al arrancar. Saltearlo dejaría un hueco en la defensa.
+  - **Proveedor del juez:** sin key, se saltea con un aviso por stderr. La lista ya era un failover: se pierde un respaldo, no un clasificador. Si al juez no le queda ningún proveedor, frena.
+- **Descartado:** solo corregir el README para declarar Anthropic obligatoria. Le pedía a un evaluador una key paga para probar el sistema por defecto.
+- **Otros hallazgos de la misma prueba:**
+  - el paso 8 del README usaba un `ticket.txt` que no existía: ahora lo crea;
+  - `pip install` falla en Windows con rutas de más de unos 119 caracteres, por nombres largos dentro del SDK de Anthropic: quedó documentado en el §1;
+  - la regla `promesa_de_plazo` no detecta "pronto": quedó como limitación (README §11), sin cambiar la política medida en los evals.
+
+Diseño completo: [seguridad.md](seguridad.md), sección de configuración de los guardrails.

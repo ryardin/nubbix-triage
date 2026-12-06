@@ -525,6 +525,8 @@ Las principales. El detalle, con fecha y alternativas descartadas, está en [doc
 - **Un nombre de modelo mal escrito** en `config.py` falla recién en la primera llamada, no al arrancar.
 - **Una API key inválida (401) y un servicio caído** se distinguen solo si fallan **todas** las keys (código 78). Si falla una sola, el failover la tapa y queda en `auth_errors`.
 - **Gemini promete plazos aunque el prompt lo prohíba:** la regla `promesa_de_plazo` lo marca para el agente, pero no lo evita.
+- **La regla `promesa_de_plazo` no cubre todas las formas:** "para solucionarlo pronto" pasa sin marca (visto al probar en un clon limpio). No se agregó "pronto" porque también aparece en frases que no prometen un plazo ("pronto vas a recibir un mail"), y la política quedó fijada con los evals.
+- **Sin key de Anthropic, el juez tiene un respaldo menos:** se usan Gemini y Groq, con un aviso por stderr. Si los dos fallan en la misma consulta, la compuerta marca `clasificador_no_disponible` (falla cerrada).
 - **Diseñado para una consulta y una respuesta.** Un chat requeriría rediseñar límites, el canary y la detección de ataques en varios pasos (ver `docs/seguridad.md` §9).
 
 ---
