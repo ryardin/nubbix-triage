@@ -38,8 +38,8 @@ Proyecto Integrador 1 de AI Engineering (Henry). Cubre los 5 objetivos de la con
 Requisitos: **Python 3.13** y API keys de los proveedores (los niveles gratuitos alcanzan, salvo Anthropic, que es opcional).
 
 ```bash
-git clone <url-del-repo>
-cd PI_1
+git clone https://github.com/ryardin/nubbix-triage.git
+cd nubbix-triage
 python -m venv .venv
 .venv\Scripts\activate            # Windows (PowerShell: .\.venv\Scripts\Activate.ps1)
 # source .venv/bin/activate       # Linux / macOS
@@ -595,7 +595,7 @@ El asistente se equivocó varias veces; revisar sus afirmaciones fue parte del t
 ## 13. Estructura del repositorio
 
 ```
-PI_1/
+nubbix-triage/
 ├── src/
 │   ├── main.py              # CLI
 │   ├── pipeline.py          # orquestación, failover, reintentos, canary, decisiones → contrato
