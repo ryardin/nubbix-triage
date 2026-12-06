@@ -141,7 +141,7 @@ checks:
 
 # --------------------------------------------------------------------------- #
 # Umbrales por código. {} = solo informativo (se registra, no cambia la decisión).
-# Iniciales: se calibran con los evals de la fase 5.
+# Fijados antes de los evals y confirmados por ellos (docs/seguridad.md §10).
 # --------------------------------------------------------------------------- #
 thresholds:
   # Entrada

@@ -302,28 +302,37 @@ Las tres comparten el contexto de Nubbix (`prompts/nubbix_context.yaml`), las re
 
 ### Resultados
 
-> **PENDIENTE:** tabla final con los 3 proveedores (Groq se completa con la cuota del día siguiente). Comando: `python -m evals.runner --resume evals/results/20261203_full --providers groq`.
+46 tickets × 3 versiones × 3 proveedores = 414 respuestas, sin errores. Promedio de los 3 proveedores (`evals/results/20261203_full/summary.md`):
 
-Resultado **parcial** (Gemini y Anthropic, 46 tickets):
+| Versión | category | confidence | mixtos | acción clave | válidas a la 1.ª | violaciones de política | USD/ticket | tokens entrada / salida | latencia p50 / p95 |
+|---|---|---|---|---|---|---|---|---|---|
+| **v1** | 97,1 % | **79,7 %** | 88,9 % | **98,1 %** | 100 % | **0** | **0,00094** | 1913 / 140 | 3,1 / 6,7 s |
+| v2 | **100 %** | 75,4 % | **100 %** | 95,2 % | 99,3 % | 1 | 0,00114 (×1,22) | 2586 / 133 | 2,6 / 8,9 s |
+| v3 | 97,8 % | 73,2 % | 94,4 % | 95,2 % | 100 % | 2 | 0,00126 (×1,34) | 2203 / 254 | 3,3 / 12,4 s |
 
-| Versión | category | confidence | mixtos | válidas a la 1.ª | violaciones de política | USD/ticket | tokens de salida |
-|---|---|---|---|---|---|---|---|
-| v1 | 96,8 % | 78,2 % | 83 % | 100 % | 0 | 0,00051 | 149 |
-| v2 | 100 % | 76,1 % | 100 % | 98,9 % | 1 | 0,00063 (×1,23) | 143 |
-| v3 | 97,8 % | 72,8 % | 92 % | 100 % | 2 | 0,00072 (×1,40) | 276 |
+Por proveedor, `category` con v1: Anthropic 97,8 %, Groq 97,8 %, Gemini 95,7 %. El costo es el precio de lista: Groq es el más caro por ticket (0,0018 USD con v1) aunque se usó gratis. El detalle por proveedor, el F1 por categoría y las matrices de confusión están en el `summary.md` de la corrida.
 
 ### Qué se probó, qué falló y por qué se eligió la versión final
 
-> **PENDIENTE:** completar con la decisión final del criterio.
+**Se eligió v1 (zero-shot).** Aplicando el criterio fijado antes de correr:
 
-Lo que ya muestran los datos parciales:
+- **v2:** +2,9 puntos de `category`, lejos de los 7 que exige el criterio, y además perdió una respuesta válida a la primera. **No califica.**
+- **v3:** +0,7 puntos, con un 34 % más de costo y el doble de tokens de salida. **No califica.**
 
-- **H1 refutada:** v2 acertó el 100 % de los mixtos y v1 el 83 %. Los ejemplos ayudaron con el desempate en lugar de sesgarlo.
-- **H2 en la dirección esperada, pero sin alcanzar el umbral:** +3,2 puntos, contra los 7 que exige el criterio.
-- **H3 refutada:** v2 costó un 23 % más, no un 50 %. Los tokens de entrada suben un 36 %, pero la salida no cambia.
-- **H4 parcial:** v3 duplica la salida (276 contra 149 tokens) y mejora los mixtos solo en Anthropic.
-- **Efecto techo:** las tres versiones aciertan la categoría entre el 96 y el 100 %. Las diferencias reales están en `confidence` y en los mixtos.
-- **La frontera entre `confidence` 4 y 3 es difusa:** 46 de los 69 errores de `confidence` son entre "explícito" y "deducido". La escala tiene una zona gris.
+v1 no queda solo por descarte: es la de mejor `confidence` (79,7 %), mejor acción clave (98,1 %), ninguna violación de política y la más barata. La ventaja de v2 en `category` son unos 4 tickets sobre 138 respuestas: con un dataset de este tamaño, está dentro de lo que puede variar entre corridas.
+
+Las hipótesis, contra los datos completos:
+
+- **H1 refutada:** v2 acertó el 100 % de los mixtos y v1 el 88,9 %. Los ejemplos ayudaron con el desempate en lugar de sesgarlo.
+- **H2 en la dirección esperada, sin alcanzar el umbral:** +2,9 puntos contra los 7 exigidos.
+- **H3 refutada:** v2 costó un 22 % más, no un 50 %. La entrada sube un 35 % por los ejemplos, pero la salida no cambia y el costo por ticket depende mucho de ella.
+- **H4 parcialmente confirmada:** v3 casi duplica la salida (254 contra 140 tokens) y la latencia p95 (12,4 contra 6,7 s), como se esperaba. Mejora los mixtos (94,4 % contra 88,9 %), pero empeora `confidence`. En los vagos no había margen: las tres versiones aciertan el 100 %.
+
+Lo que no estaba en las hipótesis:
+
+- **Efecto techo:** las tres versiones aciertan la categoría entre el 97 y el 100 %. Las diferencias reales están en `confidence`.
+- **Los ejemplos y el razonamiento empeoran `confidence`:** v1 79,7 %, v2 75,4 % y v3 73,2 %.
+- **La frontera entre `confidence` 4 y 3 es difusa:** 76 de los 99 errores de `confidence` son entre "explícito" y "deducido". La escala tiene una zona gris: es la limitación principal del contrato, no del prompt.
 - **Iteraciones anteriores** (detalle en el historial de commits): se pasó de "modo JSON" a tool calling; los ejemplos de v2 pasaron de conversación previa a texto en el system (Gemini 3 exige firmas en las llamadas a tools fabricadas); el chain-of-thought se descartó al principio porque chocaba con el contrato y volvió como un campo interno de la tool que el pipeline separa.
 
 ---
@@ -370,6 +379,8 @@ Ejemplo ilustrativo y abreviado: una consulta en la que la key de Gemini fue rec
 - **`request_id`** aparece también en cada línea de stderr, para cruzar las dos fuentes.
 - **`ticket_hash`** es un HMAC-SHA256 con sal: reconoce tickets repetidos sin guardar el texto, y la sal impide adivinar textos cortos comparando hashes.
 - **`source`** separa el uso real (`cli`) de las corridas de evaluación (`eval`, `adversarial`).
+- **Las fallas también quedan:** una consulta que terminó en error (por ejemplo, `servicio_no_disponible` por cuota agotada) se registra igual, con su `status` y las llamadas que se intentaron.
+- **Migración única de `tokens.total`:** el campo se agregó a mitad del desarrollo. Antes del primer commit del archivo, a las líneas anteriores se les sumó `total = prompt + completion`, un dato derivado de la misma línea. No se borró ni se modificó ningún otro valor.
 
 ---
 
@@ -483,7 +494,7 @@ En la prueba con modelos reales, 8 de 9 tickets legítimos que podían confundir
 
 ## 10. Decisiones técnicas
 
-Las principales, con el detalle en `docs/seguridad.md` y en el historial de commits:
+Las principales. El detalle, con fecha y alternativas descartadas, está en [docs/decisiones.md](docs/decisiones.md) (contrato, prompts, failover, errores) y en [docs/seguridad.md](docs/seguridad.md) (guardrails):
 
 - **Tool calling forzado + Pydantic + reintentos**, en lugar de modo JSON o un JSON de relleno.
 - **Errores tipados con códigos de salida**, en lugar de una respuesta inventada cuando todo falla.
@@ -575,7 +586,7 @@ El asistente se equivocó varias veces; revisar sus afirmaciones fue parte del t
 
 ### Qué no se delegó
 
-- Las decisiones de diseño: las opciones las propuso el asistente con sus pros y contras, y la elección quedó registrada en `docs/seguridad.md` y en este README.
+- Las decisiones de diseño: las opciones las propuso el asistente con sus pros y contras, y la elección quedó registrada en `docs/decisiones.md`, `docs/seguridad.md` y este README.
 - Los criterios para elegir la versión del prompt (§6), fijados antes de ver los resultados.
 - La revisión de cada cambio antes del commit.
 
@@ -600,7 +611,11 @@ PI_1/
 ├── config/                  # guardrails.yaml, pricing.yaml
 ├── evals/                   # dataset.jsonl, adversarial.jsonl, runner.py, run_evals.py, run_adversarial.py, results/
 ├── data/metrics.jsonl
-├── docs/seguridad.md        # diseño de seguridad completo
+├── docs/
+│   ├── decisiones.md        # registro de decisiones del triage, con fecha y alternativas descartadas
+│   ├── seguridad.md         # diseño de seguridad completo
+│   ├── flujo.md             # diagramas Mermaid del flujo
+│   └── flujo.pdf            # los mismos diagramas, en PDF
 ├── requirements.txt
 └── .env.example
 ```

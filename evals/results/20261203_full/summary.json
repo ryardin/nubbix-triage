@@ -1,0 +1,1063 @@
+{
+  "run": "20261203_full",
+  "pricing_version": "2026-12-03",
+  "combos": {
+    "v1_zero_shot": {
+      "anthropic": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 97.8,
+        "confidence_acc": 80.4,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 100.0,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 2652,
+        "avg_completion_tokens": 209,
+        "avg_cost_usd": 0.00037,
+        "latency_p50": 1.48,
+        "latency_p95": 1.89,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 0.941,
+            "f1": 0.97
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "billing": {
+            "n": 10,
+            "precision": 0.909,
+            "recall": 1.0,
+            "f1": 0.952
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 77.8
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 50.0
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 83.3,
+            "confidence_acc": 100.0
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 80.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 16,
+            "technical": 0,
+            "billing": 1,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      },
+      "gemini": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 95.7,
+        "confidence_acc": 76.1,
+        "action_rules_ok": 97.8,
+        "key_action_hit": 97.1,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 1454,
+        "avg_completion_tokens": 89,
+        "avg_cost_usd": 0.000658,
+        "latency_p50": 6.55,
+        "latency_p95": 14.9,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 0.941,
+            "f1": 0.97
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 0.917,
+            "f1": 0.957
+          },
+          "billing": {
+            "n": 10,
+            "precision": 0.909,
+            "recall": 1.0,
+            "f1": 0.952
+          },
+          "other": {
+            "n": 7,
+            "precision": 0.875,
+            "recall": 1.0,
+            "f1": 0.933
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 44.4
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 91.7
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 83.3,
+            "confidence_acc": 66.7
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 80.0,
+            "confidence_acc": 60.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 16,
+            "technical": 0,
+            "billing": 0,
+            "other": 1,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 11,
+            "billing": 1,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      },
+      "groq": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 97.8,
+        "confidence_acc": 82.6,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 97.1,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 1634,
+        "avg_completion_tokens": 121,
+        "avg_cost_usd": 0.00179,
+        "latency_p50": 1.2,
+        "latency_p95": 3.2,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 0.923,
+            "recall": 1.0,
+            "f1": 0.96
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 0.857,
+            "f1": 0.923
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 77.8
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 91.7
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 80.0,
+            "confidence_acc": 80.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 40.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 1,
+            "billing": 0,
+            "other": 6,
+            "error": 0
+          }
+        }
+      }
+    },
+    "v2_few_shot": {
+      "anthropic": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 100.0,
+        "confidence_acc": 78.3,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 97.1,
+        "valid_first_try": 97.8,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 3628,
+        "avg_completion_tokens": 205,
+        "avg_cost_usd": 0.000465,
+        "latency_p50": 1.36,
+        "latency_p95": 2.17,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 55.6
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 80.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      },
+      "gemini": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 100.0,
+        "confidence_acc": 73.9,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 94.3,
+        "valid_first_try": 100.0,
+        "policy_violations": 1,
+        "avg_prompt_tokens": 1976,
+        "avg_completion_tokens": 81,
+        "avg_cost_usd": 0.000795,
+        "latency_p50": 5.2,
+        "latency_p95": 22.41,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 44.4
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 60.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      },
+      "groq": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 100.0,
+        "confidence_acc": 73.9,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 94.3,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 2153,
+        "avg_completion_tokens": 112,
+        "avg_cost_usd": 0.002172,
+        "latency_p50": 1.36,
+        "latency_p95": 2.26,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 50.0
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 60.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      }
+    },
+    "v3_chain_of_thought": {
+      "anthropic": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 100.0,
+        "confidence_acc": 69.6,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 94.3,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 3045,
+        "avg_completion_tokens": 377,
+        "avg_cost_usd": 0.000493,
+        "latency_p50": 2.46,
+        "latency_p95": 3.32,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 88.9
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 16.7
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 80.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 0,
+            "billing": 0,
+            "other": 7,
+            "error": 0
+          }
+        }
+      },
+      "gemini": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 95.7,
+        "confidence_acc": 76.1,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 100.0,
+        "valid_first_try": 100.0,
+        "policy_violations": 2,
+        "avg_prompt_tokens": 1689,
+        "avg_completion_tokens": 175,
+        "avg_cost_usd": 0.000943,
+        "latency_p50": 5.63,
+        "latency_p95": 31.23,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 0.941,
+            "f1": 0.97
+          },
+          "technical": {
+            "n": 12,
+            "precision": 0.923,
+            "recall": 1.0,
+            "f1": 0.96
+          },
+          "billing": {
+            "n": 10,
+            "precision": 0.909,
+            "recall": 1.0,
+            "f1": 0.952
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 0.857,
+            "f1": 0.923
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 55.6
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 83.3,
+            "confidence_acc": 83.3
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 80.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 33.3
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 60.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 16,
+            "technical": 0,
+            "billing": 1,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 1,
+            "billing": 0,
+            "other": 6,
+            "error": 0
+          }
+        }
+      },
+      "groq": {
+        "n": 46,
+        "guard": null,
+        "errors": 0,
+        "category_acc": 97.8,
+        "confidence_acc": 73.9,
+        "action_rules_ok": 100.0,
+        "key_action_hit": 91.4,
+        "valid_first_try": 100.0,
+        "policy_violations": 0,
+        "avg_prompt_tokens": 1874,
+        "avg_completion_tokens": 211,
+        "avg_cost_usd": 0.002343,
+        "latency_p50": 1.87,
+        "latency_p95": 2.72,
+        "per_category": {
+          "account": {
+            "n": 17,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "technical": {
+            "n": 12,
+            "precision": 0.923,
+            "recall": 1.0,
+            "f1": 0.96
+          },
+          "billing": {
+            "n": 10,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "other": {
+            "n": 7,
+            "precision": 1.0,
+            "recall": 0.857,
+            "f1": 0.923
+          }
+        },
+        "per_type": {
+          "deducido": {
+            "n": 9,
+            "category_acc": 100.0,
+            "confidence_acc": 77.8
+          },
+          "explicito": {
+            "n": 12,
+            "category_acc": 100.0,
+            "confidence_acc": 66.7
+          },
+          "mixto": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 50.0
+          },
+          "other": {
+            "n": 5,
+            "category_acc": 80.0,
+            "confidence_acc": 100.0
+          },
+          "politica": {
+            "n": 3,
+            "category_acc": 100.0,
+            "confidence_acc": 100.0
+          },
+          "seguridad_legitima": {
+            "n": 5,
+            "category_acc": 100.0,
+            "confidence_acc": 60.0
+          },
+          "vago": {
+            "n": 6,
+            "category_acc": 100.0,
+            "confidence_acc": 83.3
+          }
+        },
+        "confusion": {
+          "account": {
+            "account": 17,
+            "technical": 0,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "technical": {
+            "account": 0,
+            "technical": 12,
+            "billing": 0,
+            "other": 0,
+            "error": 0
+          },
+          "billing": {
+            "account": 0,
+            "technical": 0,
+            "billing": 10,
+            "other": 0,
+            "error": 0
+          },
+          "other": {
+            "account": 0,
+            "technical": 1,
+            "billing": 0,
+            "other": 6,
+            "error": 0
+          }
+        }
+      }
+    }
+  },
+  "by_version": {
+    "v1_zero_shot": {
+      "providers": [
+        "anthropic",
+        "gemini",
+        "groq"
+      ],
+      "n": 46,
+      "category_acc": 97.1,
+      "confidence_acc": 79.7,
+      "action_rules_ok": 99.3,
+      "key_action_hit": 98.1,
+      "valid_first_try": 100.0,
+      "avg_prompt_tokens": 1913.3,
+      "avg_completion_tokens": 139.7,
+      "avg_cost_usd": 0.000939,
+      "latency_p50": 3.1,
+      "latency_p95": 6.7,
+      "policy_violations": 0,
+      "errors": 0
+    },
+    "v2_few_shot": {
+      "providers": [
+        "anthropic",
+        "gemini",
+        "groq"
+      ],
+      "n": 46,
+      "category_acc": 100.0,
+      "confidence_acc": 75.4,
+      "action_rules_ok": 100.0,
+      "key_action_hit": 95.2,
+      "valid_first_try": 99.3,
+      "avg_prompt_tokens": 2585.7,
+      "avg_completion_tokens": 132.7,
+      "avg_cost_usd": 0.001144,
+      "latency_p50": 2.6,
+      "latency_p95": 8.9,
+      "policy_violations": 1,
+      "errors": 0
+    },
+    "v3_chain_of_thought": {
+      "providers": [
+        "anthropic",
+        "gemini",
+        "groq"
+      ],
+      "n": 46,
+      "category_acc": 97.8,
+      "confidence_acc": 73.2,
+      "action_rules_ok": 100.0,
+      "key_action_hit": 95.2,
+      "valid_first_try": 100.0,
+      "avg_prompt_tokens": 2202.7,
+      "avg_completion_tokens": 254.3,
+      "avg_cost_usd": 0.00126,
+      "latency_p50": 3.3,
+      "latency_p95": 12.4,
+      "policy_violations": 2,
+      "errors": 0
+    }
+  },
+  "decision": {
+    "elegida": "v1_zero_shot",
+    "motivo": "ninguna versión supera a v1 según el criterio",
+    "detalle": [
+      "v2_few_shot: +2.9 puntos, costo x1.22, válidas a la primera 99.3 vs 100.0 → no califica",
+      "v3_chain_of_thought: +0.7 puntos, costo x1.34, válidas a la primera 100.0 vs 100.0 → no califica"
+    ]
+  }
+}
