@@ -92,7 +92,13 @@ class Guardrails:
             policy = self.judge_policies.get(item["policy"])
             if policy is None:
                 raise GuardrailsConfigError(f"Política de juez desconocida: '{item['policy']}'.")
-            clients = [(alias, self._client(alias)) for alias in item["clients"]]
+            # La lista es un failover: quien arma los clientes puede omitir alguno (y avisa,
+            # src/guard_setup.py). Sin ninguno disponible, el juez no puede correr.
+            clients = [(alias, self.clients[alias]) for alias in item["clients"] if alias in self.clients]
+            if not clients:
+                raise GuardrailsConfigError(
+                    f"Juez '{item['policy']}': no se proveyó ninguno de sus clientes ({', '.join(item['clients'])})."
+                )
             instance = LLMJudge(item["policy"], policy["system"], policy["scores"], clients)
         elif kind == "openai_moderation":
             instance = OpenAIModeration(self._client(item["client"]), item.get("model", "omni-moderation-latest"),

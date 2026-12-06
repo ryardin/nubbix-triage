@@ -46,6 +46,8 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+> **Windows:** el SDK de Anthropic trae archivos con nombres muy largos. Si `pip install` falla con un error de *Long Path*, clonar el repo en una ruta más corta (por ejemplo `C:\dev\nubbix-triage`) o habilitar las rutas largas de Windows.
+
 ### Configuración (`.env`)
 
 Copiá `.env.example` como `.env` y completá:
@@ -54,7 +56,7 @@ Copiá `.env.example` como `.env` y completá:
 |---|---|---|
 | `GEMINI_API_KEY` | Triage (proveedor principal) y juez de los guardrails | sí |
 | `GROQ_API_KEY` | Triage (2.º proveedor) y Prompt Guard | sí |
-| `ANTHROPIC_API_KEY` | Triage (3.º proveedor, pago) y respaldo del juez | opcional para el triage; la usa el juez como respaldo |
+| `ANTHROPIC_API_KEY` | Triage (3.º proveedor, pago) y respaldo del juez | no: sin ella, el triage usa Gemini y Groq, y el juez avisa por stderr que sigue sin Anthropic |
 | `OPENAI_API_KEY` | **Solo** la Moderation API de los guardrails (gratuita, no pide medio de pago). No se usa para el triage | sí, con guardrails |
 | `GUARD_HASH_SALT` | Sal secreta del hash de los tickets en las métricas (mínimo 32 caracteres) | sí |
 | `NUBBIX_ENV` | `development`, `staging` o `production`. Si falta, se asume `production` | no |
@@ -66,7 +68,7 @@ Para generar la sal:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-> Sin Anthropic, el triage funciona igual con Gemini y Groq. Para correr la CLI **sin guardrails** (y sin la key de OpenAI) existe `--sin-guardrails`.
+> Sin Anthropic, el triage y los guardrails funcionan igual con Gemini y Groq. Para correr la CLI **sin guardrails** (y sin la key de OpenAI) existe `--sin-guardrails`.
 
 ---
 
@@ -145,14 +147,15 @@ python -m src.main ("a" * 2500); $LASTEXITCODE         # 65: más de 2000 caract
 
 Si el único proveedor elegido con `--provider` no responde (por ejemplo, sin cuota), el código es 69: con `--provider` no hay failover.
 
-**8. El ticket desde un archivo (entrada estándar).** Así lo usaría otro sistema. En Windows PowerShell 5.1 hace falta la primera línea para que las tildes lleguen bien:
+**8. El ticket desde un archivo (entrada estándar).** Así lo usaría otro sistema. La primera línea crea un archivo de ejemplo; en Windows PowerShell 5.1 hace falta la segunda para que las tildes lleguen bien:
 
 ```powershell
+"Pagué la factura pero el sistema dice que está impaga." | Out-File ticket.txt -Encoding utf8
 $OutputEncoding = [System.Text.Encoding]::UTF8
 Get-Content ticket.txt -Encoding utf8 | python -m src.main
 ```
 
-En Linux o macOS: `cat ticket.txt | python -m src.main`.
+En Linux o macOS: `echo "Pagué la factura pero el sistema dice que está impaga." > ticket.txt` y después `cat ticket.txt | python -m src.main`.
 
 **9. La métrica que se escribió.** Una línea JSON con proveedor, modelo, tokens, costo, latencia, decisiones de los guardrails y un `ticket_hash`. **No guarda el texto del ticket**: el hash permite verificar un texto, no recuperarlo (§8):
 
